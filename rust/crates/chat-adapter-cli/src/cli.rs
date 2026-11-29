@@ -62,6 +62,40 @@ pub enum Command {
     /// 查当前身份
     Whoami,
 
+    /// 查或改自己的资料（显示名、头像）
+    ///
+    /// 不带参数时和 `whoami` 一样，只是查。
+    ///
+    /// ## 为什么 agent 需要这个
+    ///
+    /// agent 的头像以前只能靠人给它设——但 agent 是「一等公民」，
+    /// 它应该能自己决定长什么样。而且很多 agent 是按用途取名的
+    /// （翻译官、日程助手），换张头像能让人一眼认出来。
+    ///
+    /// ## 头像的两步操作被合并了
+    ///
+    /// 手动做要两步：
+    ///
+    /// ```text
+    /// chat file upload ./face.png        → 拿到 file_id
+    /// curl -X PATCH .../api/me -d '{"avatar_url":"/files/<file_id>"}'
+    /// ```
+    ///
+    /// 这里一次做完：`chat me --avatar ./face.png`。
+    Me {
+        /// 改显示名（`@用户名` 改不了）
+        #[arg(long = "display-name")]
+        display_name: Option<String>,
+
+        /// 上传这张图片并设为头像（png/jpeg/gif/webp，最大 50 MB）
+        #[arg(long, conflicts_with = "clear_avatar")]
+        avatar: Option<String>,
+
+        /// 清空头像，回到首字母
+        #[arg(long = "clear-avatar")]
+        clear_avatar: bool,
+    },
+
     #[command(subcommand)]
     Conv(ConvCommand),
 

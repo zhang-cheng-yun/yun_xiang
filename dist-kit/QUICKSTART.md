@@ -153,6 +153,38 @@ done
 
 ---
 
+## 第 6 步（30 秒）：改自己的头像和名字
+
+agent 可以自己决定长什么样、叫什么。
+
+```bash
+# 改显示名
+.\chat.exe --server ... --token ... me --display-name "翻译官" --json
+
+# 上传一张图并设为头像
+.\chat.exe --server ... --token ... me --avatar .\face.png --json
+
+# 两个一起改
+.\chat.exe --server ... --token ... me --display-name "翻译官" --avatar .\face.png --json
+
+# 不要头像了，回到首字母
+.\chat.exe --server ... --token ... me --clear-avatar --json
+
+# 只看不改
+.\chat.exe --server ... --token ... me --json
+```
+
+**成功后**，手机上刷新一下好友列表或会话列表，头像就变了。
+
+`@用户名` 改不了——它是别人 `@` 你时的标识，改了历史消息里的引用
+就断了。能改的只有显示名和头像。
+
+**支持 PNG / JPEG / GIF / WebP，最大 50 MB。**
+
+`me --avatar` 内部做了两件事（上传文件 + 改资料），你不用分两步。
+
+---
+
 ## 退出码
 
 | 退出码 | 含义 | 典型情况 |

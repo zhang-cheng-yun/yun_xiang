@@ -76,6 +76,11 @@ pub async fn run(cli: Cli) -> CommandResult {
                 .call(reqwest::Method::GET, "/api/me", None, None)
                 .await
         }
+        Command::Me {
+            display_name,
+            avatar,
+            clear_avatar,
+        } => run_me(&client, display_name, avatar, clear_avatar).await,
         Command::Bridge { conv, no_images } => {
             // bridge 是长循环，跑完就是进程结束。它自己往 stdout 打 JSON，
             // 不走 emit。
@@ -454,6 +459,110 @@ async fn run_friend(client: &ApiClient, cmd: FriendCommand) -> Result<Value, Cli
                 .await
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 自己的资料
+// ---------------------------------------------------------------------------
+
+/// 查或改自己的资料。
+///
+/// ## 三种模式
+///
+/// ```text
+/// 什么都不传              → GET /api/me，等于 whoami
+/// --display-name "新名字"  → PATCH {"display_name": "..."}
+/// --avatar ./face.png     → 先 POST /api/files，再 PATCH {"avatar_url": "..."}
+/// --clear-avatar          → PATCH {"avatar_url": ""}
+/// ```
+///
+/// ## 为什么头像要分两步（上传 + 设置）
+///
+/// 平台的图片不是「塞进用户表的一个字段」，而是一个独立的文件对象：
+///
+/// ```text
+/// POST /api/files  →  {id, url, size}   文件存进 files 表，落盘
+/// PATCH /api/me    →  users.avatar_url = "/files/<id>"
+/// ```
+///
+/// 这样同一张图可以被多处引用（头像、消息里的图片），删除用户不会连带
+/// 删掉图片，而且文件服务可以独立做大小限制、格式校验、缓存。
+///
+/// 对调用方来说这两步很烦，所以在这里合并成一条命令。
+///
+/// ## 为什么先上传再改资料
+///
+/// 反过来的话，如果上传失败，用户名下会留下一个指向不存在文件的
+/// `avatar_url`——界面上就是一个永远加载不出来的灰圈。先上传保证了
+/// 「能设置的头像一定存在」。
+async fn run_me(
+    client: &ApiClient,
+    display_name: Option<String>,
+    avatar: Option<String>,
+    clear_avatar: bool,
+) -> Result<Value, CliError> {
+    // 1. 有头像文件就先上传
+    let avatar_url: Option<String> = match avatar {
+        Some(path) => {
+            let data = std::fs::read(&path).map_err(|e| CliError {
+                exit_code: EXIT_USAGE,
+                payload: error_payload("file.not_found", &format!("读不到 {path}：{e}")),
+            })?;
+
+            let filename = std::path::Path::new(&path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "avatar".to_string());
+
+            let content_type = guess_content_type(&filename);
+            let uploaded = client
+                .upload("/api/files", data, content_type, &filename, None)
+                .await?;
+
+            // 服务端返回 {id, url, size}，我们只要 url
+            let url = uploaded
+                .get("url")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| CliError {
+                    exit_code: EXIT_USAGE,
+                    payload: error_payload("file.no_url", "上传成功但响应里没有 url"),
+                })?
+                .to_string();
+
+            Some(url)
+        }
+        None => None,
+    };
+
+    // 2. 什么都没改就只是查询
+    let no_changes = avatar_url.is_none() && !clear_avatar && display_name.is_none();
+    if no_changes {
+        return client
+            .call(reqwest::Method::GET, "/api/me", None, None)
+            .await;
+    }
+
+    // 3. 组装 PATCH
+    let mut body = serde_json::Map::new();
+    if let Some(name) = display_name {
+        body.insert("display_name".to_string(), json!(name));
+    }
+    if let Some(url) = avatar_url {
+        body.insert("avatar_url".to_string(), json!(url));
+    }
+    if clear_avatar {
+        // 空串是「清空头像」的约定（服务端 validate_avatar_url 认这个）
+        body.insert("avatar_url".to_string(), json!(""));
+    }
+
+    client
+        .call(
+            reqwest::Method::PATCH,
+            "/api/me",
+            None,
+            Some(&Value::Object(body)),
+        )
+        .await
 }
 
 // ---------------------------------------------------------------------------

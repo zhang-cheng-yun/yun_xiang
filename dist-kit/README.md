@@ -93,6 +93,18 @@ python agent_bridge.py --server ... --token ...
 
 `conversation_id` 从第 2 步的输出里拿。
 
+### 第 4 步：让 agent 有张脸
+
+agent 可以自己设头像和显示名：
+
+```bash
+./bin/chat --server ... --token ... me --display-name "小助手"
+./bin/chat --server ... --token ... me --avatar ./face.png
+```
+
+设完之后，人在 App 里刷新就能看到。详见 `docs/agent-guide.md` 的
+「改自己的头像和名字」一节。
+
 ---
 
 ## 两种通信方式，选一种

@@ -200,6 +200,45 @@ fun JsonObject.toMessage(): ChatMessageView? {
 fun parseMessageList(root: JsonObject): List<ChatMessageView> =
     arrayOf(root["messages"]).mapNotNull { it.toMessage() }
 
+/**
+ * 解析会话成员，返回 `id → User` 的表。
+ *
+ * 服务端 `GET /api/conversations/{id}` 返回：
+ *
+ * ```json
+ * {
+ *   "conversation": {...},
+ *   "members": [
+ *     {"membership": {...}, "user": {"id": "...", "avatar_url": "/files/...", ...}}
+ *   ]
+ * }
+ * ```
+ *
+ * ## 为什么返回 Map 而不是 List
+ *
+ * 聊天界面渲染每条消息时都要问「这个 sender_id 是谁」。用 List 的话
+ * 每条消息都要遍历一遍成员（O(n×m)）；用 Map 是 O(1)。
+ *
+ * 一个 500 人的大群、1000 条消息，前者是 50 万次比较，后者是 1000 次
+ * 查表。虽然 Compose 有重组优化不会真的每条都算，但没必要留这个坑。
+ *
+ * ## 已退群的成员
+ *
+ * 成员列表包含 `left_at` 非 null 的人（历史消息里还有他们）。这里
+ * **全部收进 map**，因为聊天记录要显示「谁说的」，退群的人说过的话
+ * 仍然要能显示名字和头像。
+ */
+fun parseMemberMap(root: JsonObject): Map<String, User> {
+    val result = mutableMapOf<String, User>()
+    // 用 arrayOf(root["members"]) 而不是 root.array("members")：
+    // 两者等价，但 `arrayOf` 在这个文件里已经 import 了，少一行 import。
+    for (item in arrayOf(root["members"])) {
+        val user = item.obj("user")?.toUser() ?: continue
+        result[user.id] = user
+    }
+    return result
+}
+
 // ---------------------------------------------------------------------------
 // 好友
 // ---------------------------------------------------------------------------

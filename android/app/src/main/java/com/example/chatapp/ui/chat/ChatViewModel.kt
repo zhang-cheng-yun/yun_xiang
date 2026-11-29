@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.chatapp.data.model.ChatMessageView
 import com.example.chatapp.data.model.User
+import com.example.chatapp.data.model.parseMemberMap
 import com.example.chatapp.data.model.parseMessageList
 import com.example.chatapp.data.model.toMessage
 import com.example.chatapp.data.remote.ApiException
@@ -34,6 +35,31 @@ data class ChatUiState(
     val input: String = "",
     /** 对方正在输入。null 表示没有。 */
     val typingLabel: String? = null,
+    /**
+     * 会话成员，key 是用户 id。
+     *
+     * ## 为什么要它
+     *
+     * 聊天气泡旁边要显示发送者的头像。但消息本身（`ChatMessageView`）
+     * 只有 `senderId`，没有头像 URL——消息表里存的是 id，不是快照。
+     *
+     * 两个选择：
+     *
+     * 1. 让服务端在每条消息里附带完整的 sender 对象
+     * 2. 客户端查一次会话成员，建一个 id → User 的表
+     *
+     * 选 2，因为：
+     * - 一个会话的成员就那么几个人，查一次就够，不会随消息变多而变大
+     * - 不需要改服务端和重新部署
+     * - 群聊里同一个人发 100 条消息，方案 1 会重复传 100 次他的信息
+     *
+     * ## 查不到怎么办
+     *
+     * 用 `[senderId]` 取不到人时，气泡旁边显示首字母占位（灰圈）。
+     * 这种情况通常发生在：消息在成员列表加载完之前就渲染出来了。
+     * 成员加载完会自动重组，头像会出现。
+     */
+    val members: Map<String, User> = emptyMap(),
 )
 
 /**
@@ -75,8 +101,41 @@ class ChatViewModel(
     private var typingClearJob: Job? = null
 
     init {
+        loadMembers()
         loadHistory()
         observeEvents(events)
+    }
+
+    /**
+     * 加载会话成员，建一张 id → User 的表。
+     *
+     * ## 为什么单独一个请求
+     *
+     * 消息里只有 `sender_id`。要显示头像就得知道「这个 id 对应哪个
+     * 头像 URL」。查一次成员列表比让服务端在每条消息里重复附带
+     * sender 划算——一个群 20 人，1000 条消息里可能只有 20 个人发言，
+     * 但每条消息都带一份完整 user 对象的话，传输量会翻好几倍。
+     *
+     * ## 失败了为什么不报错
+     *
+     * 成员列表只用来画头像。查不到的话气泡照样显示（只是头像缺了），
+     * 为了一个装饰性信息弹错误框，比没头像更烦人。
+     *
+     * 所以这里静默失败：界面用首字母占位兜底。
+     */
+    private fun loadMembers() {
+        viewModelScope.launch {
+            try {
+                val response = api.conversation(conversationId)
+                val members = parseMemberMap(response)
+                _state.update { it.copy(members = members) }
+            } catch (e: ApiException) {
+                // token 失效是例外——这个必须处理，否则后面的请求全会失败
+                if (e.isAuthError) onAuthFailed()
+            } catch (e: Exception) {
+                // 其它错误静默：头像缺了不影响聊天
+            }
+        }
     }
 
     private fun observeEvents(events: SharedFlow<JsonObject>) {

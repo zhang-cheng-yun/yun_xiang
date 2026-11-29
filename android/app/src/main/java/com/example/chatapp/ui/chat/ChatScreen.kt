@@ -277,6 +277,11 @@ fun ChatScreen(
                             MessageBubble(
                                 message = message,
                                 isMine = message.senderId == me.id,
+                                // 从成员表里查发送者；查不到就是 null，界面用首字母兜底
+                                sender = state.members[message.senderId],
+                                // 群聊里别人的消息上方显示名字。私聊不用——顶上
+                                // 已经写了对方是谁，每条都重复一遍太啰嗦。
+                                showSenderName = isGroup && message.senderId != me.id,
                                 onImageClick = { url -> viewingImageUrl = url },
                             )
                         }
@@ -318,82 +323,132 @@ fun ChatScreen(
 }
 
 /**
- * 一条消息气泡。
+ * 一条消息，带头像。
  *
- * 三种类型：
- * - `text`：纯文本（分段的也直接显示拼好的文本）
- * - `image`：图片（Coil 加载，可点开）
- * - `rich`：A3/A4 不处理，显示降级文本
+ * ## 布局（和 QQ/微信一致）
+ *
+ * ```text
+ * 别人的消息                     自己的消息
+ * ┌────┬──────────────┐              ┌──────────────┬────┐
+ * │头像│ 气泡          │              │ 气泡          │头像│
+ * └────┴──────────────┘              └──────────────┴────┘
+ * ```
+ *
+ * ## 为什么头像是 36dp
+ *
+ * - 太小（24dp）认不出是谁，尤其是首字母头像
+ * - 太大（48dp）比气泡还高，视觉重心跑到头像上去了
+ * - 36dp 大约等于两行正文的高度，和气泡顶部对齐时看起来是「一体的」
+ *
+ * ## 群聊才显示名字
+ *
+ * 私聊的顶上已经写了「和谁在聊」，每条消息再重复一遍名字是噪音。
+ * 群聊里必须显示——否则分不清谁说的。
+ *
+ * ## 头像查不到时
+ *
+ * `sender` 为 null 说明成员表还没加载完，或者这个人已经不是会话成员了。
+ * 这时 [UserAvatar] 会画一个灰色的「?」圆圈。**不会因为查不到就不画**——
+ * 留下空白会让气泡位置跳动，加载完又跳回来。
  */
 @Composable
 private fun MessageBubble(
     message: ChatMessageView,
     isMine: Boolean,
+    sender: User?,
+    showSenderName: Boolean,
     onImageClick: (String) -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 280.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isMine) 16.dp else 4.dp,
-                        bottomEnd = if (isMine) 4.dp else 16.dp,
-                    )
-                )
-                .background(
-                    if (isMine) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceVariant
-                )
-                // 图片消息不要内边距，让它贴边
-                .then(
-                    if (message.kind == "image") Modifier
-                    else Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                ),
-        ) {
-            when (message.kind) {
-                "image" -> {
-                    val url = message.imageUrl?.let { BaseUrl.absolute(it) }
-                    if (url != null) {
-                        AsyncImage(
-                            model = url,
-                            contentDescription = "图片消息",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .widthIn(max = 240.dp)
-                                .heightIn(min = 80.dp, max = 240.dp)
-                                .clip(
-                                    RoundedCornerShape(
-                                        topStart = 16.dp,
-                                        topEnd = 16.dp,
-                                        bottomStart = if (isMine) 16.dp else 4.dp,
-                                        bottomEnd = if (isMine) 4.dp else 16.dp,
-                                    )
-                                )
-                                .clickable { onImageClick(url) },
-                        )
-                    } else {
-                        Text("[图片]", color = bubbleTextColor(isMine))
-                    }
-                }
+        // 别人的头像在左边
+        if (!isMine) {
+            UserAvatar(user = sender, size = 36.dp)
+            Spacer(Modifier.width(8.dp))
+        }
 
-                else -> {
-                    if (message.text.isEmpty()) {
-                        Text("（空消息）", color = bubbleTextColor(isMine))
-                    } else {
-                        Text(
-                            text = message.text,
-                            color = bubbleTextColor(isMine),
-                            style = MaterialTheme.typography.bodyLarge,
+        Column(
+            horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
+            modifier = Modifier.widthIn(max = 280.dp),
+        ) {
+            // 群聊里显示发送者名字
+            if (showSenderName) {
+                Text(
+                    text = sender?.displayName ?: "未知用户",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = if (isMine) 16.dp else 4.dp,
+                            bottomEnd = if (isMine) 4.dp else 16.dp,
                         )
+                    )
+                    .background(
+                        if (isMine) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    // 图片消息不要内边距，让它贴边
+                    .then(
+                        if (message.kind == "image") Modifier
+                        else Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ),
+            ) {
+                when (message.kind) {
+                    "image" -> {
+                        val url = message.imageUrl?.let { BaseUrl.absolute(it) }
+                        if (url != null) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = "图片消息",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .widthIn(max = 240.dp)
+                                    .heightIn(min = 80.dp, max = 240.dp)
+                                    .clip(
+                                        RoundedCornerShape(
+                                            topStart = 16.dp,
+                                            topEnd = 16.dp,
+                                            bottomStart = if (isMine) 16.dp else 4.dp,
+                                            bottomEnd = if (isMine) 4.dp else 16.dp,
+                                        )
+                                    )
+                                    .clickable { onImageClick(url) },
+                            )
+                        } else {
+                            Text("[图片]", color = bubbleTextColor(isMine))
+                        }
+                    }
+
+                    else -> {
+                        if (message.text.isEmpty()) {
+                            Text("（空消息）", color = bubbleTextColor(isMine))
+                        } else {
+                            Text(
+                                text = message.text,
+                                color = bubbleTextColor(isMine),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        // 自己的头像在右边
+        if (isMine) {
+            Spacer(Modifier.width(8.dp))
+            UserAvatar(user = sender, size = 36.dp)
         }
     }
 }

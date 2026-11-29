@@ -45,11 +45,42 @@ import com.example.chatapp.ui.profile.ProfileScreen
 import com.example.chatapp.ui.profile.ProfileViewModel
 import com.example.chatapp.ui.server.ServerScreen
 import com.example.chatapp.ui.server.ServerViewModel
+import com.example.chatapp.ui.agents.AgentsScreen
+import com.example.chatapp.ui.agents.AgentsViewModel
 import com.example.chatapp.ui.settings.SettingsScreen
 import com.example.chatapp.ui.settings.SettingsViewModel
 
 /** 底部导航的三个页签。 */
 private enum class Tab { Conversations, Friends, Settings }
+
+/**
+ * 设置 tab 内部的三个页面。
+ *
+ * ## 为什么需要它
+ *
+ * 设置 tab 不只是一个页面，它是一个入口，能进：
+ *
+ * ```
+ * Main    ← 设置主页（资料 / 我的 agent / 偏好 / 授权 / 关于）
+ *   ├─ Profile   我的资料（改显示名和头像）
+ *   └─ Agents    我的 agent（创建 / 重置 token / 删除）
+ * ```
+ *
+ * 这比引入完整的导航框架（Navigation Compose）简单：只有两个子页面，
+ * 一个枚举加一个 `when` 就够。等页面多了再换。
+ *
+ * ## 为什么不用两个 boolean
+ *
+ * ```kotlin
+ * var showProfile by remember { mutableStateOf(false) }
+ * var showAgents by remember { mutableStateOf(false) }
+ * ```
+ *
+ * 这样能表达出「两个都是 true」这种非法状态（虽然代码里不会这么写，
+ * 但读代码的人要多想一步「会不会同时进两个页面」）。枚举只有一个值，
+ * 天然互斥。
+ */
+private enum class SettingsPage { Main, Profile, Agents }
 
 /**
  * 根界面：根据登录状态、当前页签、是否打开会话决定显示什么。
@@ -209,34 +240,60 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
                 Tab.Friends -> FriendsScreen(vm = friendsVm)
 
                 Tab.Settings -> {
-                    var showProfile by remember { mutableStateOf(false) }
+                    // 设置 tab 内部有三个页面，用一个枚举切换。
+                    //
+                    // 为什么不用两个 boolean（showProfile / showAgents）：
+                    // 那样可能出现「两个都是 true」的非法状态，还得额外防。
+                    // 枚举天然只有三种状态，不可能同时进两个页面。
+                    var page by remember { mutableStateOf(SettingsPage.Main) }
 
-                    if (showProfile) {
-                        val profileVm: ProfileViewModel = viewModel(
-                            key = "profile",
-                            factory = simpleFactory {
-                                ProfileViewModel(
-                                    api = AppGraph.api,
-                                    onAuthFailed = onAuthFailed,
-                                    onProfileUpdated = { user -> appVm.updateUser(user) },
-                                )
-                            },
-                        )
-                        ProfileScreen(vm = profileVm, onBack = { showProfile = false })
-                    } else {
-                        val settingsVm: SettingsViewModel = viewModel(
-                            key = "settings",
-                            factory = simpleFactory {
-                                SettingsViewModel(AppGraph.api, onAuthFailed)
-                            },
-                        )
-                        SettingsScreen(
-                            vm = settingsVm,
-                            meLabel = state.user.label,
-                            socketStatus = socketStatus,
-                            onLogout = { appVm.logout() },
-                            onEditProfile = { showProfile = true },
-                        )
+                    when (page) {
+                        SettingsPage.Profile -> {
+                            val profileVm: ProfileViewModel = viewModel(
+                                key = "profile",
+                                factory = simpleFactory {
+                                    ProfileViewModel(
+                                        api = AppGraph.api,
+                                        onAuthFailed = onAuthFailed,
+                                        onProfileUpdated = { user -> appVm.updateUser(user) },
+                                    )
+                                },
+                            )
+                            ProfileScreen(vm = profileVm, onBack = { page = SettingsPage.Main })
+                        }
+
+                        SettingsPage.Agents -> {
+                            val agentsVm: AgentsViewModel = viewModel(
+                                key = "agents",
+                                factory = simpleFactory {
+                                    AgentsViewModel(
+                                        api = AppGraph.api,
+                                        onAuthFailed = onAuthFailed,
+                                    )
+                                },
+                            )
+                            AgentsScreen(
+                                onBack = { page = SettingsPage.Main },
+                                vm = agentsVm,
+                            )
+                        }
+
+                        SettingsPage.Main -> {
+                            val settingsVm: SettingsViewModel = viewModel(
+                                key = "settings",
+                                factory = simpleFactory {
+                                    SettingsViewModel(AppGraph.api, onAuthFailed)
+                                },
+                            )
+                            SettingsScreen(
+                                vm = settingsVm,
+                                meLabel = state.user.label,
+                                socketStatus = socketStatus,
+                                onLogout = { appVm.logout() },
+                                onEditProfile = { page = SettingsPage.Profile },
+                                onManageAgents = { page = SettingsPage.Agents },
+                            )
+                        }
                     }
                 }
             }

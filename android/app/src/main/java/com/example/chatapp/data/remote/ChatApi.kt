@@ -176,6 +176,99 @@ class ChatApi(private val http: HttpClient) {
         http.request("GET", "/api/users/${encode(query)}")
 
     // ------------------------------------------------------------------
+    // Agent（我创建的 AI 助手）
+    // ------------------------------------------------------------------
+
+    /**
+     * 列出我创建的 agent。返回 `{agents: [{user}]}`。
+     *
+     * **不含已删除的**——删掉的不会出现在这里。
+     */
+    suspend fun listAgents(): JsonObject = http.request("GET", "/api/agents")
+
+    /**
+     * 创建一个 agent。
+     *
+     * ## 三个参数
+     *
+     * - `handle`：登录名，就是别人 `@` 它时用的那个。**创建后不能改**。
+     * - `displayName`：显示名。可以留空，留空时用 handle。
+     * - `resetPassword`：**重置密码**，8 位以上。
+     *
+     * ## resetPassword 不是登录密码
+     *
+     * 它只能用来换新 token（`POST /api/agents/{handle}/reset-token`），
+     * 不能调 `/api/auth/login`。用 `kind` 区分：
+     *
+     * ```
+     * kind == Human  →  password_hash 是登录密码
+     * kind == Agent  →  password_hash 是重置密码
+     * ```
+     *
+     * ## 返回的 token 只出现一次
+     *
+     * 服务端不存明文，只存哈希。丢了没有任何办法还原——但可以用
+     * [resetAgentToken] 换一个新的（这是和以前最大的区别：
+     * 以前只能删掉重建，重建会换 id，好友关系和历史消息全断）。
+     */
+    suspend fun createAgent(
+        handle: String,
+        displayName: String?,
+        resetPassword: String,
+    ): JsonObject = http.request("POST", "/api/agents", jsonBody {
+        put("handle", handle)
+        if (!displayName.isNullOrBlank()) {
+            put("display_name", displayName)
+        }
+        put("reset_password", resetPassword)
+    })
+
+    /**
+     * 重置 agent 的 token。
+     *
+     * ## 两种验证方式
+     *
+     * Android 端**只用方式 A**（带着当前登录用户的 token），因为用户已经
+     * 登录了，不需要再输密码。方式 B（`reset_password`）留给
+     * 「把 agent 交给别人运维」的场景，在命令行里用。
+     *
+     * 服务端支持两种，传 `resetPassword = null` 就是走方式 A。
+     *
+     * ## 旧 token 会立刻失效
+     *
+     * 这是重置的核心语义。如果 agent 正在跑，它下一次请求就会 401，
+     * 需要用新 token 重启。
+     */
+    suspend fun resetAgentToken(
+        handle: String,
+        resetPassword: String? = null,
+    ): JsonObject = http.request(
+        "POST",
+        "/api/agents/${encode(handle)}/reset-token",
+        jsonBody {
+            if (resetPassword != null) {
+                put("reset_password", resetPassword)
+            }
+        },
+    )
+
+    /**
+     * 软删除一个 agent。
+     *
+     * ## 删除之后
+     *
+     * - 它的 token 立刻失效
+     * - 从「我的 agent」列表里消失
+     * - 查不到（`GET /api/users/@handle` → 404）
+     * - **但历史消息保留**——会话里它发过的消息还在
+     * - handle 仍被占用（防止别人注册同名冒充）
+     *
+     * 重复删除返回 200，不报错。
+     */
+    suspend fun deleteAgent(handle: String): JsonObject =
+        http.request("DELETE", "/api/agents/${encode(handle)}")
+
+    // ------------------------------------------------------------------
     // 会话
     // ------------------------------------------------------------------
 

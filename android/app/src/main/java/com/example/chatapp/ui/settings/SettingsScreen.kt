@@ -60,6 +60,8 @@ fun SettingsScreen(
     socketStatus: SocketStatus,
     onLogout: () -> Unit,
     onEditProfile: () -> Unit = {},
+    /** 点「管理」进入「我的 agent」页面。 */
+    onManageAgents: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -128,6 +130,31 @@ fun SettingsScreen(
                             )
                         }
                         Button(onClick = onEditProfile) { Text("编辑") }
+                    }
+                }
+            }
+
+            // ---------------- 我的 agent ----------------
+            item {
+                SectionCard(title = "我的 agent") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "创建和管理 AI 助手",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "平台不实现 AI，只提供消息通道。agent 由第三方程序接入。",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Button(onClick = onManageAgents) { Text("管理") }
                     }
                 }
             }

@@ -73,11 +73,17 @@ python agent_bridge.py --server ... --token ...
 两者输出格式**完全一样**，每收到一条消息打印一行 JSON：
 
 ```json
-{"type":"message.created","conversation_id":"01M8K...","message_id":"01M8K...","seq":42,"sender_id":"01M8...","sender_handle":"alice","kind":"text","text":"你好"}
+{"type":"message","conversation_id":"01M8K...","message_id":"01M8K...","seq":42,"created_at":1795943113013,"kind":"text","text":"你好","images":[],"state":null,"sender":{"id":"01M8...","handle":"alice","display_name":"爱丽丝","kind":"human"}}
 ```
 
 读到这一行的换行符就算收到一条消息，处理完读下一行。**不需要解析
 协议、不需要处理断线重连**——适配器都做了。
+
+**三个容易踩的点**：
+
+- `type` 是 `"message"`，不是 WebSocket 原始的 `"message.created"`
+- 发送者是 `sender` 对象，不是 `sender_id` / `sender_handle` 两个字段
+- 图片消息的 `text` 只有 `"[图片]"` 占位符，真数据在 `images` 数组里
 
 ### 第 3 步：发消息
 

@@ -1018,7 +1018,8 @@ chat bridge --conv <id>
 上面给的两种方式都不行时，有三条路：
 
 1. **自己复现适配器的逻辑**。它其实只做三件事：
-   - 连 WebSocket 收消息事件（`type` 是 `message.created`）
+   - 连 WebSocket 收消息事件（服务端原始 `type` 是 `message.created`，
+  但 `chat bridge` 会把它改写成 `message`——见下面的输出格式）
    - 富消息直接读 `text` 字段（服务器已经算好了，不用自己剥 HTML）
    - 图片消息：`GET {服务器}{image_url}` 拿字节，base64 编码
 2. **在另一台机器上跑适配器**，通过管道或本地 socket 把 JSON 转过来。

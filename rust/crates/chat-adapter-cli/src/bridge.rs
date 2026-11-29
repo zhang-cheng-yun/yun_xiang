@@ -322,10 +322,25 @@ impl Bridge {
             return Vec::new();
         }
 
-        // 服务器可能已经内联了（小图），直接用
+        // 服务器可能已经内联了（小图），直接用。
+        //
+        // 服务端目前这个字段永远是 null（`event_to_payload(event, None)`），
+        // 但保留这条分支，将来启用时不用改这里。
         if let Some(inline) = message.get("image_inline").and_then(|v| v.as_str()) {
+            // inline 是一个完整的 data URL，形如
+            // `data:image/png;base64,iVBOR...`。
+            //
+            // 从它里面取 MIME，而不是写死 `"image"`。原来的代码写的是
+            // `"content_type": "image"`，那不是合法的 MIME 类型——
+            // 消费方按它构造 `data:image;base64,...` 会被拒。
+            let content_type = inline
+                .strip_prefix("data:")
+                .and_then(|rest| rest.split(';').next())
+                .filter(|t| t.starts_with("image/"))
+                .unwrap_or("image/png");
+
             return vec![json!({
-                "content_type": "image",
+                "content_type": content_type,
                 "data_url": inline,
                 "source": "server",
             })];
@@ -339,8 +354,24 @@ impl Bridge {
             return Vec::new();
         };
 
-        // 用文件名后缀猜类型；拿不到就退回 png（服务端只允许图片）
-        let content_type = infer_content_type(url);
+        // **按字节判断类型，不能按 URL 猜。**
+        //
+        // `/files/<id>` 没有扩展名，URL 里没有任何类型信息。原来的实现
+        // 写死返回 `image/png`，注释里假设「猜错不影响 agent，因为 bytes
+        // 是真的图片」——这个假设是错的。
+        //
+        // 实际踩到的（2026-11-29）：
+        //
+        // ```text
+        // 用户发了一张 JPEG（字节开头 ff d8 ff e1）
+        // 桥标成 data:image/png;base64,...
+        // 消费方（ACP）报错：
+        //   Invalid params: Declared image type does not match its bytes.
+        // ```
+        //
+        // 图片数据本身是对的，但**声明的 MIME 和实际字节不符**，在进入
+        // 模型之前就被挡掉了。所以类型必须从字节本身读。
+        let content_type = sniff_image_type(&bytes);
         let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
 
         vec![json!({
@@ -430,12 +461,65 @@ impl Bridge {
 
 type ApiClientError = crate::client::CliError;
 
-/// 从 URL 猜图片类型。URL 形如 `/files/01ABC...`，没有后缀。
+/// 从图片字节判断 MIME 类型。
 ///
-/// 服务端只允许 png/jpeg/gif/webp，且下载时校验过魔数，所以这里猜错
-/// 也不影响 agent——它拿到的 bytes 是真的图片。
-fn infer_content_type(_url: &str) -> &'static str {
-    "image/png"
+/// ## 为什么必须看字节
+///
+/// `/files/<id>` 这个 URL 没有扩展名，URL 里没有任何类型信息。而服务端
+/// 允许四种格式（png / jpeg / gif / webp），光看 URL 分不出来。
+///
+/// ## 为什么不能用「默认 png」蒙混
+///
+/// 原来的实现写死返回 `image/png`，注释里说「服务端下载时校验过魔数，
+/// 所以这里猜错也不影响 agent——它拿到的 bytes 是真的图片」。
+///
+/// 这个推理少了最后一环：**消费方也会校验**。ACP（以及大多数 LLM 的
+/// 图片输入接口）会检查「声明的 MIME 是否匹配字节内容」，不匹配就拒绝，
+/// 图片根本进不了模型。
+///
+/// 实际故障（2026-11-29）：
+///
+/// ```text
+/// 用户发了一张 JPEG → 桥标成 image/png → 消费方拒绝
+/// Invalid params: Declared image type does not match its bytes.
+/// ```
+///
+/// 所以这里读魔数。四种格式的魔数：
+///
+/// ```text
+/// PNG   89 50 4E 47 0D 0A 1A 0A
+/// JPEG  FF D8 FF
+/// GIF   "GIF87a" 或 "GIF89a"
+/// WebP  "RIFF" ....(4 字节长度).... "WEBP"
+/// ```
+///
+/// ## 认不出来时返回什么
+///
+/// 返回 `application/octet-stream`，**不猜一个图片类型**。
+///
+/// 猜错的后果是「消费方说声明不符，拒绝」；明确说「我不知道」的后果是
+/// 「消费方知道这不是图片，可以自己决定怎么办」。后者至少有信息量。
+///
+/// 顺便：认不出来通常意味着服务端文件损坏，或者 `download` 拿到了一个
+/// 错误页（比如反向代理返回的 404 HTML）。返回 octet-stream 能让这个
+/// 问题浮出来，而不是伪装成一张坏图片。
+fn sniff_image_type(bytes: &[u8]) -> &'static str {
+    const PNG_MAGIC: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    if bytes.starts_with(PNG_MAGIC) {
+        return "image/png";
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return "image/jpeg";
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return "image/gif";
+    }
+    // WebP 的魔数是 RIFF + 4 字节长度 + WEBP
+    if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        return "image/webp";
+    }
+    "application/octet-stream"
 }
 
 #[cfg(test)]
@@ -467,5 +551,58 @@ mod tests {
             let delay = 2u64.pow(attempt.min(4)).min(15);
             assert!(delay <= 15, "attempt={attempt} delay={delay}");
         }
+    }
+
+    /// 四种允许的图片格式都要认出来。
+    ///
+    /// 这个测试是回归测试：原来 `infer_content_type` 不管输入是什么都返回
+    /// `image/png`，导致 JPEG 被标错类型、消费方拒收。
+    #[test]
+    fn sniffs_four_image_types() {
+        assert_eq!(
+            sniff_image_type(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]),
+            "image/png",
+            "PNG 魔数是 89 50 4E 47 0D 0A 1A 0A"
+        );
+
+        // ff d8 ff e1 是 JPEG 的 APP1 段开头（带 EXIF 的照片常见）
+        assert_eq!(
+            sniff_image_type(&[0xFF, 0xD8, 0xFF, 0xE1, 0, 0]),
+            "image/jpeg",
+            "JPEG 魔数是 FF D8 FF（后面那个字节随段类型变）"
+        );
+        assert_eq!(
+            sniff_image_type(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            "image/jpeg",
+            "JFIF 的 JPEG 用 FF D8 FF E0"
+        );
+
+        assert_eq!(sniff_image_type(b"GIF89a......"), "image/gif");
+        assert_eq!(sniff_image_type(b"GIF87a......"), "image/gif");
+
+        // WebP: RIFF + 4 字节长度 + WEBP
+        let mut webp = Vec::from(b"RIFF".as_slice());
+        webp.extend_from_slice(&[0x20, 0x00, 0x00, 0x00]); // 长度
+        webp.extend_from_slice(b"WEBPVP8 ");
+        assert_eq!(sniff_image_type(&webp), "image/webp");
+    }
+
+    /// 认不出来的字节返回 octet-stream，**不猜一个图片类型**。
+    ///
+    /// 猜错会让消费方因为「声明和字节不符」拒收，比明确说「不知道」更糟。
+    #[test]
+    fn unknown_bytes_are_not_guessed_as_image() {
+        assert_eq!(
+            sniff_image_type(b"<html>404 not found</html>"),
+            "application/octet-stream",
+            "拿到错误页时不能伪装成图片"
+        );
+        assert_eq!(sniff_image_type(b""), "application/octet-stream");
+        // RIFF 但不是 WEBP（比如 AVI 视频）
+        assert_eq!(
+            sniff_image_type(b"RIFF\x20\x00\x00\x00AVI LIST"),
+            "application/octet-stream",
+            "RIFF 开头不一定是 WebP"
+        );
     }
 }

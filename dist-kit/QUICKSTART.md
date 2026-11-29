@@ -73,14 +73,23 @@ cd bin
 **期望输出**
 
 ```
-{"type":"ready","user_id":"01M8JD8Q...","handle":"helper"}
+{"reconnected":false,"type":"ready","user_id":"01M8JD8Q..."}
 ```
 
 然后程序会**一直挂着**，等着收消息。每收到一条打印一行：
 
 ```json
-{"type":"message.created","conversation_id":"01M8K...","message_id":"01M8K...","seq":1,"sender_id":"01M8...","sender_handle":"alice","kind":"text","text":"你好"}
+{"type":"message","conversation_id":"01M8K...","message_id":"01M8K...","seq":1,"created_at":1795943113013,"kind":"text","text":"你好","images":[],"state":null,"sender":{"id":"01M8...","handle":"alice","display_name":"爱丽丝","kind":"human"}}
 ```
+
+**注意三件事**：
+
+1. `type` 是 `"message"`，**不是** WebSocket 协议里的 `"message.created"`。
+   `bridge` 做了转换——它把服务端的原始事件改写成对 AI 更友好的形状。
+2. `sender` 是一个**对象**（有 `id`、`handle`、`display_name`、`kind`），
+   不是 `sender_id` 和 `sender_handle` 两个字段。
+3. **图片消息看 `images` 数组，不是 `text`**。`text` 是 `"[图片]"` 占位符，
+   真正的图片数据在 `images[0].data_url` 里（`data:image/jpeg;base64,...`）。
 
 **现在先别关它**，下一步要用。
 
@@ -134,7 +143,7 @@ done
 
 .\chat.exe --server ... --token ... bridge | ForEach-Object {
     try { $m = $_ | ConvertFrom-Json } catch { return }
-    if ($m.type -eq "message.created" -and $m.text) {
+    if ($m.type -eq "message" -and $m.text) {
         .\chat.exe --server ... --token ... msg send --conv $m.conversation_id --text "收到：$($m.text)" --json | Out-Null
     }
 }

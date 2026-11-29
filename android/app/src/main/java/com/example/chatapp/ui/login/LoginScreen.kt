@@ -77,7 +77,10 @@ fun LoginScreen(
         Spacer(Modifier.height(72.dp))
 
         Text(
-            text = "ChatApp",
+            // 和 strings.xml 的 app_name 保持一致。这里是硬编码而不是读
+            // stringResource，因为这是 UI 里唯一需要它的地方，多绕一层
+            // 反而容易忘改两边。
+            text = "云乡",
             style = MaterialTheme.typography.headlineLarge,
             color = MaterialTheme.colorScheme.primary,
         )

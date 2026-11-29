@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    自适应图标（Android 8.0+）。
+
+    ## 两层结构
+
+    - background：纯白。源图是白底黑线，换成别的颜色会出现明显的方块边界。
+    - foreground：云 + 船 + 波浪，居中放在 72dp 安全区内。
+
+    ## 为什么前景要留透明边
+
+    系统会把图标裁成圆形、方形、水滴形等（取决于启动器）。裁切范围是
+    108dp 画布，但只有中心 72dp 保证可见。所以前景内容必须缩到 2/3，
+    否则圆形裁剪会切掉云和波浪的两端。
+
+    生成前景时已经按 72/108 缩放过了（见 mkicon.ps1）。
+
+    ## monochrome
+
+    Android 13+ 的「主题图标」会取这一层，用系统的单色渲染。因为我们的
+    图就是黑线稿，直接复用前景正好——系统会把它当成 alpha 蒙版处理。
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

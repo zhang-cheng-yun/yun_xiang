@@ -20,7 +20,8 @@ use chat_application::friendship::{
     RejectFriendRequest, RemoveFriend, SendFriendRequest, WithdrawFriendRequest,
 };
 use chat_application::identity::{
-    CreateAgent, FindUserByHandle, Login, Logout, RegisterUser, UpdateProfile, VerifyToken, WhoAmI,
+    CreateAgent, DeleteAgent, FindUserByHandle, ListOwnedAgents, Login, Logout, RegisterUser,
+    ResetAgentToken, UpdateProfile, VerifyToken, WhoAmI,
 };
 use chat_application::interaction::{DispatchAction, GetMessageState};
 use chat_application::messaging::{GetMessage, ListHistory, SendMessage};
@@ -71,6 +72,9 @@ pub struct AppDeps {
     pub update_profile: Arc<UpdateProfile>,
     pub find_user_by_handle: Arc<FindUserByHandle>,
     pub create_agent: Arc<CreateAgent>,
+    pub list_owned_agents: Arc<ListOwnedAgents>,
+    pub reset_agent_token: Arc<ResetAgentToken>,
+    pub delete_agent: Arc<DeleteAgent>,
 
     pub create_conversation: Arc<CreateConversation>,
     pub invite_member: Arc<InviteMember>,

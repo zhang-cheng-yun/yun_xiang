@@ -24,7 +24,7 @@ use chat_domain::conversation::{
     Conversation, ConversationKind, HistoryVisibility, MemberRole, Membership, Visibility,
     DEFAULT_RICH_FREEZE_SECONDS, MAX_GROUP_MEMBERS,
 };
-use chat_domain::identity::User;
+use chat_domain::identity::{User, UserKind};
 use chat_domain::messaging::Message;
 use chat_domain::shared::{ConversationId, UserId};
 
@@ -336,8 +336,41 @@ impl InviteMember {
             return Err(AppError::forbidden(conv::CANNOT_SEND, "你不能邀请成员"));
         }
 
-        if self.users.get_by_id(target_id).await?.is_none() {
-            return Err(AppError::not_found(user::NOT_FOUND, "用户不存在"));
+        let target = match self.users.get_by_id(target_id).await? {
+            Some(u) => u,
+            None => {
+                return Err(AppError::not_found(user::NOT_FOUND, "用户不存在"));
+            }
+        };
+
+        // agent 只能被它的创建者邀请进群。
+        //
+        // 人类成员没有这个限制——谁都能拉朋友进群。
+        // 但 agent 是某个人的工具，别人把它拉进群等于「让小张的助手
+        // 去参加小张不知道的会议」：agent 的 token 在小张手里，
+        // 他既不知道它进了群，也没法让它退（退出要靠 agent 自己调接口）。
+        //
+        // 所以要拉别人的 agent，只能先联系它的创建者。
+        if target.kind == UserKind::Agent {
+            let invited_by_owner = target.owner_id.as_ref() == Some(actor_id);
+            if !invited_by_owner {
+                return Err(AppError::forbidden(
+                    conv::AGENT_NOT_YOURS,
+                    format!(
+                        "@{} 是别人的 agent，只有它的创建者能邀请它进群",
+                        target.handle
+                    ),
+                )
+                .with_details("agent_handle", target.handle.clone()));
+            }
+        }
+
+        // 已删除的账号不能被邀请（它的 token 已经撤销，进来也是死的）
+        if target.is_deleted() {
+            return Err(AppError::not_found(
+                user::NOT_FOUND,
+                format!("@{} 已被删除，不能邀请", target.handle),
+            ));
         }
 
         let existing = self
@@ -724,6 +757,7 @@ mod tests {
             avatar_url: None,
             is_admin: false,
             created_at: Timestamp(0),
+            deleted_at: None,
         }
     }
 

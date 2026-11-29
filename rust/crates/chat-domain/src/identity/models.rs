@@ -68,14 +68,46 @@ pub struct User {
     pub kind: UserKind,
     pub owner_type: OwnerType,
     pub owner_id: Option<UserId>,
-    /// 人类账号才有密码哈希；agent 账号是 `None`（它们用 token 认证）。
+    /// 人类账号：登录密码的哈希。
+    /// agent 账号：**重置密码**的哈希（用来换新 token，不能登录）。
+    ///
+    /// 两者的区别由 `kind` 决定，不是由这个字段决定：
+    /// - `kind == Human` → 能调 `/api/auth/login`
+    /// - `kind == Agent` → 只能调 `/api/agents/{handle}/reset-token`
     pub password_hash: Option<String>,
     pub avatar_url: Option<String>,
     pub is_admin: bool,
     pub created_at: Timestamp,
+    /// 软删除时间。`None` 表示正常。
+    ///
+    /// ## 为什么软删除
+    ///
+    /// 删掉一个 agent 时，它的历史消息、群成员记录、好友关系都还在数据库里
+    /// 指向这个 id。硬删会让这些记录变成悬空引用：
+    ///
+    /// - 会话里显示「未知用户」
+    /// - 消息列表里出现空白头像和「?」名字
+    /// - 外键约束直接报错（`memberships.user_id REFERENCES users(id)`）
+    ///
+    /// 软删除保留这一行，只是标记「不能用了」。历史消息还能正常显示
+    /// （显示名照旧），但：
+    /// - 不能登录
+    /// - 不能发消息（token 已撤销）
+    /// - 不能出现在搜索/好友列表里
+    ///
+    /// ## 为什么不复用 handle
+    ///
+    /// 已删除的账号仍然占着 `handle` 的唯一约束。这是有意的——
+    /// 防止别人注册同名账号来冒充（历史消息里显示的仍是原来的名字）。
+    pub deleted_at: Option<Timestamp>,
 }
 
 impl User {
+    /// 账号是否已被删除。已删除的账号不能登录、不能发消息。
+    pub fn is_deleted(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+
     pub fn is_agent(&self) -> bool {
         self.kind == UserKind::Agent
     }

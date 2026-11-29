@@ -10,6 +10,25 @@ use sqlx::{Row, SqlitePool};
 
 use crate::database::storage_error;
 
+/// `users` 表要读的列，**显式列出**。
+///
+/// ## 为什么不用 `SELECT *`
+///
+/// sqlx 会缓存 prepared statement 的元数据。如果某个连接在
+/// `ALTER TABLE users ADD COLUMN deleted_at` **之前**就 prepare 过
+/// `SELECT * FROM users`，它会记住「10 列」。之后即使表变成了 11 列，
+/// 这个缓存的 statement 仍按 10 列解码，`row.get("deleted_at")` 就会
+/// 越界 panic（`index out of bounds: len is 10 but index is 10`）。
+///
+/// 这个现象在 `cross_implementation` 测试里复现了：fixture 是 Python
+/// 建的 10 列老库，`Database::open` 补上第 11 列，但同一个池里的另一个
+/// 连接用的是缓存下来的旧 statement。
+///
+/// 显式列出列名之后，列的顺序和数量都由 SQL 文本决定，不依赖
+/// 「表结构不会变」这个在实际部署中不成立的假设。
+pub const USER_COLUMNS: &str = "id, handle, display_name, kind, owner_type, owner_id, \
+                                password_hash, avatar_url, is_admin, created_at, deleted_at";
+
 pub struct SqliteUserStore {
     pool: SqlitePool,
 }
@@ -52,13 +71,24 @@ fn row_to_user(row: &sqlx::sqlite::SqliteRow) -> Result<User> {
         // SQLite 没有 bool，存的是 0/1
         is_admin: row.get::<i64, _>("is_admin") != 0,
         created_at: Timestamp(row.get::<i64, _>("created_at")),
+        // 用 try_get 而不是 get：老数据库（比如 Python 版建的）可能还没有
+        // 这一列。`get` 拿不到列会 panic，`try_get` 会返回 Err。
+        //
+        // 为什么不在 migrate() 里保证一定有这列：migrate 只在 `Database::open`
+        // 里跑，而这个映射函数也会被直接连 pool 的测试用到。容错读取让两种
+        // 情况都能工作，代价只是一行 unwrap_or。
+        deleted_at: row
+            .try_get::<Option<i64>, _>("deleted_at")
+            .ok()
+            .flatten()
+            .map(Timestamp),
     })
 }
 
 #[async_trait]
 impl UserStore for SqliteUserStore {
     async fn get_by_id(&self, user_id: &UserId) -> Result<Option<User>> {
-        let row = sqlx::query("SELECT * FROM users WHERE id = ?")
+        let row = sqlx::query(&format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?"))
             .bind(user_id.as_str())
             .fetch_optional(&self.pool)
             .await
@@ -72,11 +102,13 @@ impl UserStore for SqliteUserStore {
 
     async fn get_by_handle(&self, handle: &str) -> Result<Option<User>> {
         // handle 在写入时已统一小写，这里也按小写查，保证大小写不敏感
-        let row = sqlx::query("SELECT * FROM users WHERE handle = ?")
-            .bind(handle.to_lowercase())
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| storage_error("查用户", e))?;
+        let row = sqlx::query(&format!(
+            "SELECT {USER_COLUMNS} FROM users WHERE handle = ?"
+        ))
+        .bind(handle.to_lowercase())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| storage_error("查用户", e))?;
 
         match row {
             Some(row) => Ok(Some(row_to_user(&row)?)),
@@ -88,8 +120,8 @@ impl UserStore for SqliteUserStore {
         let result = sqlx::query(
             "INSERT INTO users (
                 id, handle, display_name, kind, owner_type, owner_id,
-                password_hash, avatar_url, is_admin, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                password_hash, avatar_url, is_admin, created_at, deleted_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(user.id.as_str())
         .bind(&user.handle)
@@ -101,6 +133,7 @@ impl UserStore for SqliteUserStore {
         .bind(&user.avatar_url)
         .bind(i64::from(user.is_admin))
         .bind(user.created_at.as_millis())
+        .bind(user.deleted_at.map(|t| t.as_millis()))
         .execute(&self.pool)
         .await;
 
@@ -123,7 +156,7 @@ impl UserStore for SqliteUserStore {
         sqlx::query(
             "UPDATE users SET
                 handle = ?, display_name = ?, kind = ?, owner_type = ?, owner_id = ?,
-                password_hash = ?, avatar_url = ?, is_admin = ?
+                password_hash = ?, avatar_url = ?, is_admin = ?, deleted_at = ?
              WHERE id = ?",
         )
         .bind(&user.handle)
@@ -134,6 +167,7 @@ impl UserStore for SqliteUserStore {
         .bind(&user.password_hash)
         .bind(&user.avatar_url)
         .bind(i64::from(user.is_admin))
+        .bind(user.deleted_at.map(|t| t.as_millis()))
         .bind(user.id.as_str())
         .execute(&self.pool)
         .await
@@ -150,14 +184,44 @@ impl UserStore for SqliteUserStore {
     }
 
     async fn count_agents_owned_by(&self, owner_id: &UserId) -> Result<usize> {
-        let row: (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM users WHERE owner_type = ? AND owner_id = ?")
-                .bind(OwnerType::User.as_str())
-                .bind(owner_id.as_str())
-                .fetch_one(&self.pool)
-                .await
-                .map_err(|e| storage_error("统计 agent 数量", e))?;
+        // 只算「活着」的 agent。删掉的应该把配额还回去，
+        // 否则用户删了 10 个就再也建不了新的。
+        let row: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM users
+             WHERE owner_type = ? AND owner_id = ? AND deleted_at IS NULL",
+        )
+        .bind(OwnerType::User.as_str())
+        .bind(owner_id.as_str())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| storage_error("统计 agent 数量", e))?;
         Ok(row.0 as usize)
+    }
+
+    async fn list_agents_owned_by(&self, owner_id: &UserId) -> Result<Vec<User>> {
+        let rows = sqlx::query(&format!(
+            "SELECT {USER_COLUMNS} FROM users
+             WHERE owner_type = ? AND owner_id = ? AND kind = ? AND deleted_at IS NULL
+             ORDER BY created_at ASC"
+        ))
+        .bind(OwnerType::User.as_str())
+        .bind(owner_id.as_str())
+        .bind(UserKind::Agent.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| storage_error("列出 agent", e))?;
+
+        rows.iter().map(row_to_user).collect()
+    }
+
+    async fn soft_delete(&self, user_id: &UserId, at: Timestamp) -> Result<()> {
+        sqlx::query("UPDATE users SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL")
+            .bind(at.as_millis())
+            .bind(user_id.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(|e| storage_error("软删除账号", e))?;
+        Ok(())
     }
 }
 
@@ -200,6 +264,7 @@ mod tests {
             avatar_url: None,
             is_admin: false,
             created_at: Timestamp(1000),
+            deleted_at: None,
         }
     }
 

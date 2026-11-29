@@ -54,10 +54,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 ///
 /// ## 做法：绑定 `[::]`，再试绑 `0.0.0.0`，失败就跳过
 ///
-/// ```
+/// ```text
 /// 绑 [::]:8001   → 成功（两种系统都成功）
 /// 绑 0.0.0.0:8001 → Windows 成功 / Linux 报 AddrInUse
-/// ```
+/// ```text
 ///
 /// 拿到 `AddrInUse` 就说明 `[::]` 已经是双栈了，不需要第二个 listener。
 /// 这样一份代码在两种系统上都对，也不用 `#[cfg]` 写两套。
@@ -111,11 +111,11 @@ async fn serve_dual_stack(
 ///
 /// 正确的写法是给 IPv6 地址加方括号：
 ///
-/// ```
+/// ```text
 /// ::           → [::]:8001
 /// 0.0.0.0      → 0.0.0.0:8001
 /// 2001:db8::1 → [2001:db8::1]:8001
-/// ```
+/// ```text
 ///
 /// 这和浏览器里输入 IPv6 网址的规则一样（`http://[::1]:8000/`）。
 fn parse_listen_addr(host: &str, port: u16) -> Result<SocketAddr, Box<dyn std::error::Error>> {

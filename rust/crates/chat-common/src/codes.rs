@@ -17,6 +17,12 @@ pub mod auth {
     pub const INVALID_DISPLAY_NAME: &str = "auth.invalid_display_name";
     pub const NOTHING_TO_UPDATE: &str = "auth.nothing_to_update";
     pub const REGISTRATION_CLOSED: &str = "auth.registration_closed";
+
+    /// agent 尝试用密码登录。
+    ///
+    /// agent 的 password_hash 是「重置 token 用的密码」，不是登录密码。
+    /// 单独一个码让客户端能给出准确提示，而不是笼统的「密码错误」。
+    pub const AGENT_CANNOT_LOGIN: &str = "auth.agent_cannot_login";
 }
 
 /// 会话权限。
@@ -30,6 +36,17 @@ pub mod conv {
     pub const CANNOT_INVITE: &str = "conv.cannot_invite";
     pub const AGENT_CANNOT_OWN: &str = "conv.agent_cannot_own";
     pub const AGENT_ACTION_DENIED: &str = "conv.agent_action_denied";
+
+    /// 想邀请的 agent 不属于你。
+    ///
+    /// agent 和人类在会话里权限完全一样，但**谁能把它拉进群**有额外限制：
+    /// 只有它的创建者能邀请它。
+    ///
+    /// 原因：agent 是某个人的工具。别人未经允许把「小张的助手」拉进一个群，
+    /// 等于让小张的 agent 在不知情的场合代表他说话——而且 agent 的 token
+    /// 在小张那里，他既不知道它进了群，也没法退。
+    pub const AGENT_NOT_YOURS: &str = "conv.agent_not_yours";
+
     pub const INVALID_DIRECT: &str = "conv.invalid_direct";
     pub const INVALID_GROUP: &str = "conv.invalid_group";
     pub const ALREADY_MEMBER: &str = "conv.already_member";
@@ -75,6 +92,15 @@ pub mod user {
 /// agent。
 pub mod agent {
     pub const QUOTA_EXCEEDED: &str = "agent.quota_exceeded";
+
+    /// 要操作的账号不是 agent（是人类的，或者根本不存在）。
+    pub const NOT_AN_AGENT: &str = "agent.not_an_agent";
+
+    /// 调用者不是这个 agent 的 owner。
+    ///
+    /// 单独一个码而不是复用 `auth.forbidden`，是因为客户端能据此给出
+    /// 更具体的提示：「这个 agent 不是你的，请联系创建它的人」。
+    pub const NOT_OWNER: &str = "agent.not_owner";
 }
 
 /// 在线状态。

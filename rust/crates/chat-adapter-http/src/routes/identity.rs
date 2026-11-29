@@ -23,7 +23,9 @@ pub fn router() -> Router<AppDeps> {
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me).patch(update_profile))
         .route("/api/users/:handle", get(find_user))
-        .route("/api/agents", post(create_agent))
+        .route("/api/agents", post(create_agent).get(list_agents))
+        .route("/api/agents/:handle/reset-token", post(reset_agent_token))
+        .route("/api/agents/:handle", axum::routing::delete(delete_agent))
 }
 
 #[derive(Deserialize)]
@@ -115,13 +117,13 @@ async fn me(State(deps): State<AppDeps>, authed: Authed) -> ApiResult {
 ///
 /// `PATCH` 的语义是「只改我传的字段」，`PUT` 是「用我传的整体替换」。
 ///
-/// ```
+/// ```text
 /// PATCH /api/me {"display_name": "新名字"}
 ///   → 只改显示名，头像保持不变
 ///
 /// PUT /api/me {"display_name": "新名字"}
 ///   → 按 REST 语义，没传的 avatar_url 应该被清空
-/// ```
+/// ```text
 ///
 /// 我们的需求是前者。用 PATCH 语义更准，客户端也不用每次把全部字段传上来。
 ///
@@ -132,7 +134,7 @@ async fn me(State(deps): State<AppDeps>, authed: Authed) -> ApiResult {
 /// {"avatar_url": "/files/01ABC"}
 /// {"avatar_url": null}                      ← 清空头像
 /// {"display_name": "新名字", "avatar_url": "/files/01ABC"}
-/// ```
+/// ```text
 ///
 /// 用户名（handle）**不能改**，原因见 `UpdateProfile` 的文档。
 #[derive(Deserialize)]
@@ -203,6 +205,8 @@ struct CreateAgentBody {
     handle: String,
     #[serde(default)]
     display_name: String,
+    /// agent 的重置密码。**不能用于登录**，只能用来换新 token。
+    reset_password: String,
 }
 
 async fn create_agent(
@@ -218,13 +222,73 @@ async fn create_agent(
 
     match deps
         .create_agent
-        .execute(&authed.claims.user_id, &body.handle, &display)
+        .execute(
+            &authed.claims.user_id,
+            &body.handle,
+            &display,
+            &body.reset_password,
+        )
         .await
     {
         Ok(result) => Ok(Json(json!({
             "user": user_to_json(&result.user),
             "token": result.token,
         }))),
+        Err(e) => Err(into_response(e)),
+    }
+}
+
+/// 列出我创建的 agent。
+///
+/// 返回 `{agents: [{user}, ...]}`，不含已删除的。
+async fn list_agents(State(deps): State<AppDeps>, authed: Authed) -> ApiResult {
+    match deps.list_owned_agents.execute(&authed.claims.user_id).await {
+        Ok(agents) => Ok(Json(json!({
+            "agents": agents.iter().map(|u| json!({ "user": user_to_json(u) })).collect::<Vec<_>>(),
+        }))),
+        Err(e) => Err(into_response(e)),
+    }
+}
+
+/// 重置 agent 的 token。两种验证方式满足其一即可：
+///
+/// - 调用者是该 agent 的 owner（带自己的 token）
+/// - 请求体里带正确的 `reset_password`
+#[derive(Deserialize, Default)]
+struct ResetTokenBody {
+    #[serde(default)]
+    reset_password: Option<String>,
+}
+
+async fn reset_agent_token(
+    State(deps): State<AppDeps>,
+    authed: Option<Authed>,
+    Path(handle): Path<String>,
+    body: Option<Json<ResetTokenBody>>,
+) -> ApiResult {
+    let requester = authed.as_ref().map(|a| &a.claims.user_id);
+    let password = body
+        .as_ref()
+        .and_then(|b| b.0.reset_password.as_deref());
+
+    match deps
+        .reset_agent_token
+        .execute(requester, &handle, password)
+        .await
+    {
+        Ok(token) => Ok(Json(json!({ "token": token }))),
+        Err(e) => Err(into_response(e)),
+    }
+}
+
+/// 软删除一个 agent。
+async fn delete_agent(
+    State(deps): State<AppDeps>,
+    authed: Authed,
+    Path(handle): Path<String>,
+) -> ApiResult {
+    match deps.delete_agent.execute(&authed.claims.user_id, &handle).await {
+        Ok(()) => Ok(Json(json!({ "ok": true }))),
         Err(e) => Err(into_response(e)),
     }
 }

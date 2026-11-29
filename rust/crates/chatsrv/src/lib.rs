@@ -18,7 +18,8 @@ use chat_application::friendship::{
     RejectFriendRequest, RemoveFriend, SendFriendRequest, WithdrawFriendRequest,
 };
 use chat_application::identity::{
-    CreateAgent, FindUserByHandle, Login, Logout, RegisterUser, UpdateProfile, VerifyToken, WhoAmI,
+    CreateAgent, DeleteAgent, FindUserByHandle, ListOwnedAgents, Login, Logout, RegisterUser,
+    ResetAgentToken, UpdateProfile, VerifyToken, WhoAmI,
 };
 use chat_application::interaction::{DispatchAction, GetMessageState};
 use chat_application::messaging::{GetMessage, ListHistory, SendMessage};
@@ -128,6 +129,13 @@ pub async fn build(config: Config) -> Result<Container> {
             ids.clone(),
             clock.clone(),
             limits.clone(),
+        )),
+        list_owned_agents: Arc::new(ListOwnedAgents::new(users.clone())),
+        reset_agent_token: Arc::new(ResetAgentToken::new(users.clone(), tokens.clone())),
+        delete_agent: Arc::new(DeleteAgent::new(
+            users.clone(),
+            tokens.clone(),
+            clock.clone(),
         )),
 
         create_conversation: Arc::new(CreateConversation::new(

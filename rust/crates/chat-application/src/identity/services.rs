@@ -3,7 +3,7 @@
 use std::sync::{Arc, OnceLock};
 
 use chat_capability::{Clock, IdGenerator, TokenStore, UserStore};
-use chat_common::error_codes::{agent, auth, user};
+use chat_common::error_codes::{agent as agent_codes, auth, user};
 use chat_common::errors::{AppError, Result};
 use chat_common::Limits;
 use chat_domain::identity::passwords::{hash_password, verify_password};
@@ -99,6 +99,7 @@ impl RegisterUser {
             avatar_url: None,
             is_admin: is_first,
             created_at: self.clock.now(),
+            deleted_at: None,
         };
         self.users.create(&user).await?;
         Ok(user)
@@ -158,14 +159,44 @@ impl Login {
         let stored = user.as_ref().and_then(|u| u.password_hash.clone());
 
         let (Some(user), Some(stored)) = (user, stored) else {
-            // 走到这里说明账号不存在或是 agent（agent 没有密码）。
-            // 仍然做一次哈希校验，保持响应时间一致。
+            // 账号不存在。仍然做一次哈希校验，让响应时间和「账号存在但密码错」
+            // 一致，防止通过时间差枚举用户名。
             verify_password(password, dummy_password_hash());
             return Err(AppError::auth(
                 auth::CREDENTIALS_INVALID,
                 "用户名或密码不正确",
             ));
         };
+
+        // **agent 不能用密码登录**，即使它有 password_hash。
+        //
+        // agent 的 password_hash 存的是「重置 token 用的密码」，不是登录密码。
+        // 两者语义完全不同：
+        //
+        //   人类   密码 → /api/auth/login        → 拿到有期限的 token
+        //   agent  密码 → /api/agents/{h}/reset-token → 拿到不过期的 token
+        //
+        // 如果允许 agent 登录，就会出现「一个 agent 在多个地方持有不同 token」
+        // 的混乱状态，而且「重置密码」会变成「第二把登录密码」，语义重叠。
+        //
+        // 这里也做一次假校验，保持响应时间一致。
+        if user.is_agent() {
+            verify_password(password, dummy_password_hash());
+            return Err(AppError::auth(
+                auth::AGENT_CANNOT_LOGIN,
+                "agent 账号不能用密码登录。请用它的 token，\
+                 或让创建者重置 token",
+            ));
+        }
+
+        // 已删除的账号不能登录。用和「密码错」一样的错误，不暴露账号状态。
+        if user.is_deleted() {
+            verify_password(password, dummy_password_hash());
+            return Err(AppError::auth(
+                auth::CREDENTIALS_INVALID,
+                "用户名或密码不正确",
+            ));
+        }
 
         if !verify_password(password, &stored) {
             return Err(AppError::auth(
@@ -257,7 +288,7 @@ impl WhoAmI {
 /// {"display_name": "新名字"}          ← 只改名字，头像不动
 /// {"avatar_url": "/files/abc"}        ← 设置头像
 /// {"avatar_url": null}                ← 清空头像
-/// ```
+/// ```text
 ///
 /// - `None`             请求里没提这个字段 → 不改
 /// - `Some(None)`       请求里是 `null`      → 清空
@@ -392,6 +423,15 @@ impl FindUserByHandle {
 
         let handle = normalize_handle(rest);
         match self.users.get_by_handle(&handle).await? {
+            // 已删除的账号当作「不存在」。
+            //
+            // 不返回 404 以外的信息（比如「这个号删了」），因为那会泄露
+            // 「这里曾经有个叫 xxx 的账号」。对调用方来说，删掉的号
+            // 和从没存在过的号应该表现一致。
+            Some(user) if user.is_deleted() => Err(AppError::not_found(
+                user::NOT_FOUND,
+                format!("没有找到 {raw}，请确认对方已经注册"),
+            )),
             Some(user) => Ok(user),
             None => Err(AppError::not_found(
                 user::NOT_FOUND,
@@ -406,6 +446,233 @@ impl FindUserByHandle {
 pub struct CreateAgentResult {
     pub user: User,
     pub token: String,
+}
+
+/// 重置 agent 的 token。
+///
+/// ## 为什么需要它
+///
+/// agent 没有登录能力，token 是它唯一的身份凭据。token 丢了
+/// （换机器、误删配置文件、硬盘坏了）如果只能删掉重建，重建之后是一个
+/// **全新的 id**：
+///
+/// - 好友关系全断
+/// - 历史消息全部归属到旧 id，新 agent 看不到
+/// - 群成员列表里还是旧 id
+///
+/// 对「养了几个月、聊了几千条」的 agent 这是灾难。所以要有「换一把钥匙、
+/// 门还是那扇门」的能力。
+///
+/// ## 两种验证方式，满足任一即可
+///
+/// **方式 A：owner 身份**
+///
+/// ```text
+/// owner 密码 → /api/auth/login → owner token
+///            → POST /api/agents/helper/reset-token
+/// ```text
+///
+/// **方式 B：agent 的重置密码**
+///
+/// ```text
+/// POST /api/agents/helper/reset-token  {"reset_password": "..."}
+/// ```text
+///
+/// ## 为什么两种都要
+///
+/// - **A 是主路径**：你自己就能救，不用额外记一个密码。
+/// - **B 是备用**：如果你把 agent 的运维交给别人（同事、外包、或者
+///   一个自动部署脚本），对方不知道你的账号密码，也能救。
+///
+/// 两种方式的权限来源不同，但结果是同一个：**这个 agent 的所有旧 token
+/// 作废，发一个新的**。
+///
+/// ## 重置密码 ≠ 登录密码
+///
+/// 即使 agent 有 `reset_password`，它**仍然不能登录**。`Login::execute`
+/// 只接受 `kind == Human` 的账号。这是有意的：agent 的身份凭证是 token，
+/// 不是「账号 + 密码」。如果允许 agent 用密码登录，就会出现「一个 agent
+/// 在多个地方持有不同 token」的混乱状态。
+///
+/// ## 旧 token 会怎样
+///
+/// **立刻全部失效**。这是重置的核心语义——如果旧 token 还能用，
+/// 「重置」就只是「多发一把钥匙」，而不是「换锁」。
+///
+/// 场景：你怀疑 token 泄露了（比如不小心提交到了 git），重置之后
+/// 泄露的那个立刻作废。
+pub struct ResetAgentToken {
+    users: Arc<dyn UserStore>,
+    tokens: Arc<dyn TokenStore>,
+}
+
+impl ResetAgentToken {
+    pub fn new(users: Arc<dyn UserStore>, tokens: Arc<dyn TokenStore>) -> Self {
+        Self { users, tokens }
+    }
+
+    /// 返回新的 token 明文。**这是它唯一一次出现**，和创建时一样。
+    ///
+    /// @param requester_id  调用者的用户 id（带了 token 调用时）
+    /// @param agent_handle  agent 的 handle（带不带 @ 都行）
+    /// @param reset_password agent 的重置密码（用方式 B 时传）
+    pub async fn execute(
+        &self,
+        requester_id: Option<&UserId>,
+        agent_handle: &str,
+        reset_password: Option<&str>,
+    ) -> Result<String> {
+        let normalized = normalize_handle(agent_handle);
+        let agent = self
+            .users
+            .get_by_handle(&normalized)
+            .await?
+            .ok_or_else(|| {
+                AppError::not_found(user::NOT_FOUND, format!("没有找到 @{normalized}"))
+            })?;
+
+        if agent.kind != UserKind::Agent {
+            return Err(AppError::validation(
+                agent_codes::NOT_AN_AGENT,
+                format!(
+                    "@{normalized} 不是 agent 账号。这个接口只能重置 agent 的 token，\
+                     人类账号请用密码重新登录"
+                ),
+            ));
+        }
+
+        if agent.is_deleted() {
+            return Err(AppError::not_found(
+                user::NOT_FOUND,
+                format!("@{normalized} 已被删除，不能再重置"),
+            ));
+        }
+
+        // 方式 A：调用者就是这个 agent 的 owner
+        let by_owner = requester_id
+            .map(|id| agent.owner_id.as_ref() == Some(id))
+            .unwrap_or(false);
+
+        // 方式 B：重置密码匹配
+        let by_password = match (reset_password, agent.password_hash.as_deref()) {
+            (Some(input), Some(hash)) => verify_password(input, hash),
+            _ => false,
+        };
+
+        if !by_owner && !by_password {
+            return Err(AppError::forbidden(
+                agent_codes::NOT_OWNER,
+                format!(
+                    "不能重置 @{normalized} 的 token：你不是它的创建者，\
+                     重置密码也不对"
+                ),
+            ));
+        }
+
+        // 先把所有旧 token 删掉。
+        //
+        // 一个 agent 可能有好几个有效 token（比如你在两台机器上都跑过），
+        // 只删「你知道的那个」会留下隐患。重置的语义是「全部作废」。
+        self.tokens.revoke_all_for_user(&agent.id).await?;
+
+        // 新 token 和创建时一样：永不过期。
+        self.tokens
+            .issue(&agent.id, &TokenScope::default(), None)
+            .await
+    }
+}
+
+/// 列出我创建的 agent。
+///
+/// ## 为什么需要它
+///
+/// 没有这个接口，用户只能靠自己记「我建过哪些 agent」。时间久了必然忘。
+/// 而且 token 丢了之后，连「这个 agent 叫什么」都想不起来，就没法重置了。
+///
+/// 列表**不含已删除的**——删掉的不该继续占位。
+pub struct ListOwnedAgents {
+    users: Arc<dyn UserStore>,
+}
+
+impl ListOwnedAgents {
+    pub fn new(users: Arc<dyn UserStore>) -> Self {
+        Self { users }
+    }
+
+    pub async fn execute(&self, owner_id: &UserId) -> Result<Vec<User>> {
+        self.users.list_agents_owned_by(owner_id).await
+    }
+}
+
+/// 软删除一个 agent。
+///
+/// ## 只有 owner 能删
+///
+/// ## 删除之后发生什么
+///
+/// 1. `users.deleted_at` 被填上（软删除，行还在）
+/// 2. 该 agent 的所有 token 被撤销（否则删了还能继续用）
+///
+/// **历史消息不受影响**。这是软删除的核心价值——删掉一个 agent，
+/// 会话里它发过的消息还在，只是头像和名字后面会显示「已删除」。
+///
+/// 硬删除会让 `memberships.user_id REFERENCES users(id)` 直接报错，
+/// 或者（如果开了级联）把群成员记录一起删掉，导致会话的人数不对。
+pub struct DeleteAgent {
+    users: Arc<dyn UserStore>,
+    tokens: Arc<dyn TokenStore>,
+    clock: Arc<dyn Clock>,
+}
+
+impl DeleteAgent {
+    pub fn new(users: Arc<dyn UserStore>, tokens: Arc<dyn TokenStore>, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            users,
+            tokens,
+            clock,
+        }
+    }
+
+    pub async fn execute(&self, requester_id: &UserId, agent_handle: &str) -> Result<()> {
+        let normalized = normalize_handle(agent_handle);
+        let agent = self
+            .users
+            .get_by_handle(&normalized)
+            .await?
+            .ok_or_else(|| {
+                AppError::not_found(user::NOT_FOUND, format!("没有找到 @{normalized}"))
+            })?;
+
+        if agent.kind != UserKind::Agent {
+            return Err(AppError::validation(
+                agent_codes::NOT_AN_AGENT,
+                format!("@{normalized} 不是 agent 账号"),
+            ));
+        }
+
+        if agent.is_deleted() {
+            // 幂等：重复删除不报错。用户点了两次，第二次说「已经删了」没有意义。
+            return Ok(());
+        }
+
+        if agent.owner_id.as_ref() != Some(requester_id) {
+            return Err(AppError::forbidden(
+                agent_codes::NOT_OWNER,
+                format!("你不是 @{normalized} 的创建者，不能删除它"),
+            ));
+        }
+
+        // 先撤销 token，再标记删除。
+        //
+        // 顺序很重要：如果先标记删除、撤销 token 时失败了，
+        // 会留下「账号已删除但 token 还能用」的状态。
+        // 反过来最坏情况是「token 已撤销但账号还没标记删除」——
+        // 那次删除没成功，用户重试一次即可，不会造成安全问题。
+        self.tokens.revoke_all_for_user(&agent.id).await?;
+        self.users
+            .soft_delete(&agent.id, self.clock.now())
+            .await
+    }
 }
 
 /// 用户创建自己的 agent。
@@ -437,11 +704,17 @@ impl CreateAgent {
         }
     }
 
+    /// 创建一个 agent。
+    ///
+    /// `reset_password` 用来**换新 token**，**不能登录**。
+    /// 走 `/api/auth/login` 会返回 `auth.credentials_invalid`——
+    /// 因为那个接口只接受 `kind == Human` 的账号，见 `Login::execute`。
     pub async fn execute(
         &self,
         owner_id: &UserId,
         handle: &str,
         display_name: &str,
+        reset_password: &str,
     ) -> Result<CreateAgentResult> {
         if self.users.get_by_id(owner_id).await?.is_none() {
             return Err(AppError::not_found(user::NOT_FOUND, "用户不存在"));
@@ -449,6 +722,11 @@ impl CreateAgent {
 
         let normalized = normalize_handle(handle);
         validate_handle(&normalized)?;
+
+        // 重置密码和登录密码用同一套规则（8 位以上）。
+        // 不分两套的原因：多一条规则就多一处「这个密码为什么不行」的困惑，
+        // 而且弱密码本身就是风险——即使它只能用来换 token。
+        validate_password(reset_password)?;
 
         let display = if display_name.trim().is_empty() {
             normalized.clone()
@@ -465,7 +743,7 @@ impl CreateAgent {
         let owned = self.users.count_agents_owned_by(owner_id).await?;
         if owned as u64 >= self.limits.agents_per_user {
             return Err(AppError::conflict(
-                agent::QUOTA_EXCEEDED,
+                agent_codes::QUOTA_EXCEEDED,
                 format!("每个用户最多创建 {} 个 agent", self.limits.agents_per_user),
             )
             .with_details("owned", owned as u64)
@@ -479,10 +757,12 @@ impl CreateAgent {
             kind: UserKind::Agent,
             owner_type: OwnerType::User,
             owner_id: Some(owner_id.clone()),
-            password_hash: None,
+            // 存的是重置密码的哈希。`kind == Agent` 决定了它不能用于登录。
+            password_hash: Some(hash_password(reset_password)),
             avatar_url: None,
             is_admin: false,
             created_at: self.clock.now(),
+            deleted_at: None,
         };
         self.users.create(&agent_user).await?;
 

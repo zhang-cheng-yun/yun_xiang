@@ -203,6 +203,7 @@ mod tests {
             avatar_url: None,
             is_admin: true,
             created_at: Timestamp(1000),
+            deleted_at: None,
         }
     }
 

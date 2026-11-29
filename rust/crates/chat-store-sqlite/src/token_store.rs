@@ -112,6 +112,15 @@ impl TokenStore for SqliteTokenStore {
             .map_err(|e| storage_error("撤销 token", e))?;
         Ok(())
     }
+
+    async fn revoke_all_for_user(&self, user_id: &UserId) -> Result<u64> {
+        let result = sqlx::query("DELETE FROM tokens WHERE user_id = ?")
+            .bind(user_id.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(|e| storage_error("撤销用户的所有 token", e))?;
+        Ok(result.rows_affected())
+    }
 }
 
 #[cfg(test)]

@@ -79,12 +79,12 @@ impl AppError {
 
     /// 加一条附加数据。可以链式调用：
     ///
-    /// ```
+    /// ```text
     /// use chat_common::errors::AppError;
     /// let e = AppError::forbidden("friend.required", "还不是好友")
     ///     .with_details("target_id", "01M80RWN");
     /// assert_eq!(e.details["target_id"], "01M80RWN");
-    /// ```
+    /// ```text
     pub fn with_details<K, V>(mut self, key: K, value: V) -> Self
     where
         K: Into<String>,

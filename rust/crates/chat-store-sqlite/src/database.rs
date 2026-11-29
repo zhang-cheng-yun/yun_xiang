@@ -5,12 +5,16 @@ use std::time::Duration;
 
 use chat_common::errors::{AppError, ErrorKind, Result};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
-use sqlx::Row;
 
-/// 建表语句。和 Python 版的 `SCHEMA` 一字不差。
+/// 建表语句。
 ///
-/// 两边共用同一个数据库文件，所以这里**不能**做任何「改进」——
-/// 加一列、改一个默认值，都会让 Python 版读写异常。
+/// ## 关于「和 Python 版一字不差」
+///
+/// 原来这里要求严格一致，因为两边共用一个数据库文件。现在 Python 版已经
+/// 不再使用，Rust 是唯一实现，所以 schema 可以演进。
+///
+/// 但**必须通过 `migrate()` 兼容已有数据库**——生产库里有真实用户和消息，
+/// 不能重建表。新增字段一律走 `ALTER TABLE ADD COLUMN`，不改已有列。
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
@@ -22,7 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT,
     avatar_url    TEXT,
     is_admin      INTEGER NOT NULL DEFAULT 0,
-    created_at    INTEGER NOT NULL
+    created_at    INTEGER NOT NULL,
+    deleted_at    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS tokens (
@@ -207,27 +212,49 @@ impl Database {
     /// 给已存在的数据库补新列。
     ///
     /// `CREATE TABLE IF NOT EXISTS` 不会改已存在的表结构，所以升级时要单独
-    /// 加列。每次都先查一次列名，重复执行是安全的——和 Python 版的
-    /// `_migrate()` 逻辑一致。
+    /// 加列。每次都先查一次列名，重复执行是安全的。
     async fn migrate(&self) -> Result<()> {
-        // PRAGMA table_info 返回 (cid, name, type, notnull, dflt_value, pk)，
-        // 这里只需要列名集合
-        let rows = sqlx::query("SELECT name FROM pragma_table_info('messages')")
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|e| storage_error("读 messages 列名", e))?;
+        self.add_column_if_missing("messages", "file_id", "TEXT").await?;
+        self.add_column_if_missing("users", "deleted_at", "INTEGER")
+            .await?;
+        Ok(())
+    }
 
-        let names: Vec<String> = rows
-            .iter()
-            .map(|row| row.get::<String, _>("name"))
-            .collect();
-
-        if !names.iter().any(|name| name == "file_id") {
-            sqlx::raw_sql("ALTER TABLE messages ADD COLUMN file_id TEXT")
-                .execute(&self.pool)
+    /// 表里没有这一列就加上。已经有就什么都不做。
+    ///
+    /// ## 为什么不用 sqlx 的 migration 宏
+    ///
+    /// `sqlx::migrate!` 需要一组带版本号的 SQL 文件，而且会在数据库里建一张
+    /// `_sqlx_migrations` 表记录进度。对一个只有两种部署（空库 / 老库）的
+    /// 自托管应用来说，这套机制太重了。
+    ///
+    /// 「查一下列在不在，不在就加」两行代码解决，而且幂等。
+    async fn add_column_if_missing(
+        &self,
+        table: &str,
+        column: &str,
+        sql_type: &str,
+    ) -> Result<()> {
+        // 用 query_scalar 而不是 query + row.get("name")：
+        // 后者依赖 sqlx 能正确识别 PRAGMA 结果的列名，而 PRAGMA 的
+        // 列元数据在 sqlx 里不总是可靠的（取不到时会越界 panic）。
+        // query_scalar 只取第一列，不关心列名。
+        let names: Vec<String> =
+            sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{table}')"))
+                .fetch_all(&self.pool)
                 .await
-                .map_err(|e| storage_error("迁移 messages.file_id", e))?;
+                .map_err(|e| storage_error(&format!("读 {table} 列名"), e))?;
+
+        if names.iter().any(|n| n == column) {
+            return Ok(());
         }
+
+        sqlx::raw_sql(&format!(
+            "ALTER TABLE {table} ADD COLUMN {column} {sql_type}"
+        ))
+        .execute(&self.pool)
+        .await
+        .map_err(|e| storage_error(&format!("迁移 {table}.{column}"), e))?;
 
         Ok(())
     }
@@ -333,11 +360,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("chat.db")).await.unwrap();
 
-        let rows = sqlx::query("SELECT name FROM pragma_table_info('messages')")
-            .fetch_all(db.pool())
-            .await
-            .unwrap();
-        let names: Vec<String> = rows.iter().map(|r| r.get::<String, _>("name")).collect();
+        // 用 query_scalar 而不是 row.get("name")——
+        // PRAGMA 结果的列元数据在 sqlx 里不总是可靠，按名字取可能越界。
+        let names: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('messages')")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
         assert!(names.iter().any(|n| n == "file_id"), "实际：{names:?}");
     }
 
@@ -348,5 +377,64 @@ mod tests {
         let _ = Database::open(&path).await.unwrap();
         // 第二次打开不该因为「表已存在」而失败
         let _ = Database::open(&path).await.unwrap();
+    }
+
+    /// 模拟「老库升级」：先建一个没有 deleted_at 的 users 表，
+    /// 再让 Database::open 去补列。
+    ///
+    /// ## 为什么这个测试必须存在
+    ///
+    /// 生产库是 Python 版建的，users 表没有 deleted_at。
+    /// 如果 migrate 没生效，`SELECT *` 只返回 10 列，
+    /// 而 row_to_user 想读第 11 列——sqlx 会 panic「index out of bounds」。
+    ///
+    /// 这个测试比「新建库有这一列」更有价值：新建库是 SCHEMA 直接建的，
+    /// 根本走不到 migrate 的 ALTER TABLE 分支。
+    #[tokio::test]
+    async fn migration_adds_deleted_at_to_old_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+
+        // 用 SQLite 手搓一个「老版本」的 users 表（缺 deleted_at）
+        {
+            let pool = SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect(&format!("sqlite://{}?mode=rwc", path.display()))
+                .await
+                .unwrap();
+            sqlx::raw_sql(
+                "CREATE TABLE users (
+                    id TEXT PRIMARY KEY,
+                    handle TEXT NOT NULL UNIQUE,
+                    display_name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    owner_type TEXT NOT NULL,
+                    owner_id TEXT,
+                    password_hash TEXT,
+                    avatar_url TEXT,
+                    is_admin INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            pool.close().await;
+        }
+
+        // 现在用 Database::open 打开它，migrate 应该补上 deleted_at
+        let db = Database::open(&path).await.unwrap();
+
+        // 用 query_scalar 读列名（不用 row.get，避免同样的越界问题）
+        let names: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('users')")
+                .fetch_all(db.pool())
+                .await
+                .unwrap();
+
+        assert!(
+            names.iter().any(|n| n == "deleted_at"),
+            "migrate 没有给老库加 deleted_at，实际列：{names:?}"
+        );
     }
 }

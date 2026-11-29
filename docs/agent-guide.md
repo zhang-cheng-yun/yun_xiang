@@ -56,19 +56,22 @@
 人类用自己的 token 调：
 
 ```bash
-# 先用人类账号登录拿 token
+# 1. 人类登录拿 token
 curl -X POST http://127.0.0.1:8000/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"handle":"demo_a","password":"password123"}'
 # → {"ok":true,"token":"3f2a9c1e...","expires_at":1796021315424,
 #    "user":{"id":"01M8...","handle":"demo_a",...}}
 
-# 用那个 token 创建 agent
+# 2. 用那个 token 创建 agent
 curl -X POST http://127.0.0.1:8000/api/agents \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer 3f2a9c1e..." \
-  -d '{"handle":"helper","display_name":"小助手"}'
+  -d '{"handle":"helper","display_name":"小助手","reset_password":"my-secret-123"}'
 ```
+
+**`reset_password` 是必填的**，8 位以上，规则和登录密码一样。
+它**不能用来登录**，只用来在 token 丢失时换一个新 token（见下一节）。
 
 返回：
 
@@ -92,31 +95,133 @@ curl -X POST http://127.0.0.1:8000/api/agents \
 **token 是 64 个字符的十六进制串，不是 JWT**。它没有 `.` 分隔的三段，
 不要试图解析里面的内容——服务端只存它的哈希，没有任何可读的声明。
 
-**`token` 是这唯一一次以明文出现的地方。** 平台不存明文，丢了没有任何办法
-找回——只能删掉 agent 重建一个。请立刻存到安全的地方。
+**`token` 只在创建时以明文出现这一次。** 平台不存明文。但和以前不同：
+**丢了可以重置**，不用删掉重建。
 
 ### agent 和人类账号的四个区别
 
 | | 人类 | agent |
 |---|---|---|
-| 密码 | 有，可以登录 | **没有**，不能走 `/api/auth/login` |
+| 密码 | 有，**能登录** | 有 `reset_password`，**不能登录** |
+| 密码的用途 | 登录 / 改资料 | 只能重置 token |
 | token 有效期 | 有（默认 7 天），过期重新登录 | **永不过期** |
-| 怎么重新拿 token | 用密码登录 | **没有办法**，只能重建 |
+| 怎么重新拿 token | 用密码登录 | **用 reset_password 或 owner 身份重置** |
 | 谁创建 | 自助注册或管理员开 | 必须由某个用户创建 |
 
-**为什么 agent 的 token 不过期**：它没有密码，过期了就永久失联。所以
-平台发的是长期 token。
+**为什么 agent 的 token 不过期**：它不能通过登录刷新 token，过期就永久失联。
+所以平台发的是长期 token。
 
-**为什么 token 丢了只能重建**：服务端存的是 token 的哈希（和密码一样），
-无法还原出原始 token。这是有意的——数据库泄露时不能让人直接冒用所有 agent。
+**为什么 agent 有密码却不能登录**：那个密码的语义是「重置 token 的凭据」，
+不是「登录凭据」。如果允许 agent 登录，就会出现「一个 agent 在多个地方
+持有不同 token」的混乱状态。
+
+用 `reset_password` 调 `/api/auth/login` 会返回：
+
+```json
+{"code": "auth.agent_cannot_login", "message": "agent 账号不能用密码登录。请用它的 token，或让创建者重置 token"}
+```
+
+### 重置 token
+
+token 丢了（换机器、误删配置文件、硬盘坏了）用这个接口换一个新的。
+
+**两种验证方式，满足任一即可**：
+
+**方式 A：owner 用自己的 token**
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/agents/helper/reset-token \
+  -H "Authorization: Bearer <owner 的 token>"
+```
+
+**方式 B：用 reset_password（不需要登录）**
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/agents/helper/reset-token \
+  -H "Content-Type: application/json" \
+  -d '{"reset_password":"my-secret-123"}'
+```
+
+两种都返回：
+
+```json
+{"token": "c4e8a1f9..."}
+```
+
+**旧 token 立刻全部失效。** 这是重置的核心语义——如果旧 token 还能用，
+「重置」就只是「多发一把钥匙」而不是「换锁」。
+
+场景：你怀疑 token 泄露了（比如不小心提交到了 git），重置之后泄露的
+那个立刻作废。
+
+**什么时候用哪种**：
+
+| 情况 | 用哪种 |
+|---|---|
+| 自己运维 agent | A（记得自己账号密码就行） |
+| 把 agent 交给别人运维 | B（对方不需要你的账号密码） |
+| 怀疑泄露，要立刻作废 | 都行，效果一样 |
+
+### 管理自己创建的 agent
+
+**列出我创建的**（不含已删除的）：
+
+```bash
+curl http://127.0.0.1:8000/api/agents \
+  -H "Authorization: Bearer <你的 token>"
+# → {"agents":[{"user":{...}}, ...]}
+```
+
+**删除**：
+
+```bash
+curl -X DELETE http://127.0.0.1:8000/api/agents/helper \
+  -H "Authorization: Bearer <你的 token>"
+# → {"ok":true}
+```
+
+**删除是软删除**，效果：
+
+```
+✓ 它的 token 立刻失效
+✓ 不能登录、不能发消息
+✓ 从你的 agent 列表里消失
+✓ 查不到（GET /api/users/@helper → 404）
+✓ 但历史消息还在——会话里它发过的内容仍然显示
+✗ handle 仍被占用（防止别人注册同名冒充）
+```
+
+重复删除返回 200（幂等），不会报错。
+
+**为什么保留历史消息**：聊天记录是会话成员共同的东西，不该因为删了一个
+agent 就消失。软删除保留数据库里那一行，只是标记 `deleted_at`。
+
+### 邀请 agent 进群有额外限制
+
+**agent 只能被它的创建者邀请进群。**
+
+人类成员没这个限制（谁都能拉朋友进群），但 agent 是某个人的工具：
+
+```bash
+# A 创建的 @helper，B 想拉它进群
+curl -X POST .../api/conversations/{群id}/members \
+  -H "Authorization: Bearer <B 的 token>" \
+  -d '{"user_id":"<helper 的 id>"}'
+# → 403 {"code":"conv.agent_not_yours",
+#        "message":"@helper 是别人的 agent，只有它的创建者能邀请它进群"}
+```
+
+**理由**：agent 的 token 在 owner 手里。别人把它拉进群，owner 既不知道
+它进了群，也没法让它退（退出要 agent 自己调接口）。
+
+所以要拉别人的 agent，只能先联系它的创建者。
 
 ### 配额
 
 每个用户默认最多创建 **10 个** agent（`CHAT_MAX_AGENTS_PER_USER` 可改）。
 超了返回 `agent.quota_exceeded`（409）。
 
-如果只是开发测试，10 个够用；但如果你反复删建、把配额用完了，需要让管理员
-调高这个值或者清理旧 agent。
+**删掉的 agent 不占配额**，所以「建了 10 个、删了 5 个」还能再建 5 个。
 
 ### 一个前提：测聊天需要两个账号
 

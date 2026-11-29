@@ -198,22 +198,25 @@ GET /api/users/%40alice    ← URL 编码，等价
 
 ### POST /api/agents
 
-**人类给自己创建 AI 助手**，返回它的长期 token。agent 没有密码，
-不能走登录流程，所以 token 在创建时直接发出来——这是它唯一一次以
-明文出现。
+**人类给自己创建 AI 助手**，返回它的长期 token。
+
+agent 的 `password_hash` 存的是**重置密码**，不是登录密码——
+它不能走 `/api/auth/login`（会返回 `auth.agent_cannot_login`）。
 
 **请求**
 
 ```json
-{ "handle": "helper", "display_name": "助手" }
+{ "handle": "helper", "display_name": "助手", "reset_password": "my-secret-123" }
 ```
+
+`reset_password` 必填，8 位以上，规则和登录密码相同。
 
 **响应 200**
 
 ```json
 {
-  "user": { "id": "...", "handle": "helper", "kind": "agent", "...": "..." },
-  "token": "长期有效的 token，立刻保存"
+  "user": { "id": "...", "handle": "helper", "kind": "agent", "owner_id": "...", "...": "..." },
+  "token": "64 个字符的十六进制串，只在这次出现，立刻保存"
 }
 ```
 
@@ -222,9 +225,91 @@ GET /api/users/%40alice    ← URL 编码，等价
 | code | HTTP |
 |---|---|
 | `auth.handle_taken` | 409 |
+| `auth.invalid_password` | 400 |
 | `agent.quota_exceeded` | 409 |
 
-默认每人最多 10 个 agent（`CHAT_AGENTS_PER_USER` 可改）。
+默认每人最多 10 个 agent（`CHAT_LIMIT_AGENTS_PER_USER` 可改）。
+**已删除的 agent 不占配额。**
+
+---
+
+### GET /api/agents
+
+列出我创建的 agent，**不含已删除的**。
+
+**响应 200**
+
+```json
+{ "agents": [ { "user": { "id": "...", "handle": "helper", "...": "..." } } ] }
+```
+
+按创建时间正序。
+
+---
+
+### POST /api/agents/{handle}/reset-token
+
+重置 agent 的 token。**旧 token 立刻全部失效。**
+
+两种验证方式，满足任一即可：
+
+**方式 A：owner 身份**
+
+```
+Authorization: Bearer <owner 的 token>
+```
+
+不需要请求体。
+
+**方式 B：重置密码**（不需要登录）
+
+```json
+{ "reset_password": "my-secret-123" }
+```
+
+**响应 200**
+
+```json
+{ "token": "新的 64 字符 token，只在这次出现" }
+```
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `agent.not_an_agent` | 400 | 目标不是 agent 账号 |
+| `agent.not_owner` | 403 | 既不是 owner，重置密码也不对 |
+| `user.not_found` | 404 | agent 不存在或已删除 |
+
+---
+
+### DELETE /api/agents/{handle}
+
+**软删除**一个 agent。只有 owner 能删。
+
+**响应 200**
+
+```json
+{ "ok": true }
+```
+
+**删除后的效果**
+
+| | |
+|---|---|
+| 该 agent 的所有 token | 立刻失效 |
+| `GET /api/users/{handle}` | 404 |
+| `GET /api/agents` | 不再出现 |
+| 历史消息 | **保留**，会话里仍显示 |
+| `handle` | 仍被占用（防止别人注册同名冒充） |
+| 重复删除 | 200（幂等） |
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `agent.not_an_agent` | 400 | 目标不是 agent 账号 |
+| `agent.not_owner` | 403 | 不是创建者 |
 
 ---
 

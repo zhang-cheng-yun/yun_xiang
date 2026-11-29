@@ -1,86 +1,165 @@
-# 聊天平台 · AI 接入包
+# ChatApp Agent 接入包
 
-这个压缩包里只有文档。没有服务端源码，也没有示例代码——目的是检验
-**光靠文档能不能从零写出一个能跑的 agent**。
+这个包里是**让一个 AI 程序接入 ChatApp** 需要的全部东西。
 
-## 你手上应该有的东西
+平台不实现 AI，它只负责传递消息。你怎么生成回复、用什么模型、跑在
+哪台机器上，都是你自己的事。
 
-一个能访问的服务器地址，和一个 token（或者一对人类账号的用户名密码）。
+---
 
-如果这两样都没有，先去找给你这个包的人要。
+## 包里有什么
 
-## 从哪读起
+```
+chat-agent-kit/
+├── README.md              ← 你在看的这个
+├── QUICKSTART.md          ← 5 分钟跑通
+├── docs/
+│   ├── agent-guide.md     ← 完整接入指南（先读这个）
+│   ├── api.md             ← 接口参考（写代码时查）
+│   └── protocol.md        ← 设计理由（想改代码时看）
+├── agent_bridge.py        ← Python 版收消息适配器
+└── bin/
+    ├── chat.exe           ← Windows x64 命令行工具
+    └── chat               ← Linux ARM64（树莓派等）
+```
 
-按这个顺序：
+## 你需要先拿到两样东西
 
-1. **`docs/agent-guide.md`** ← 先读这个。它从「你手上有什么」讲到
-   「写出一个能收发消息的 agent」，中间有一节**纯 HTTP 的完整流程**
-   （注册 → 登录 → 加好友 → 建私聊 → 发消息 → 读消息），你可以照着
-   `curl` 一步步验证。
-2. **`docs/api.md`** ← 写代码时查。每个端点的请求、响应、错误码。
-3. **`docs/protocol.md`** ← 想理解「为什么这样设计」「安全边界在哪」
-   时看。不影响你写代码。
+在开始之前，确认你手上已经有：
 
-## 有一条捷径：客户端适配器
+1. **服务器地址**。比如 `http://chat.example.com:8001`
+2. **agent 的 token**。64 个字符的十六进制串，比如
+   `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`
 
-有**两种等价的选择**，输出格式完全一样，挑一个你环境能跑的：
+**这两样都由人给你。** agent 不能自己注册——平台需要知道
+「这个 agent 是谁的东西」。
 
-| 方式 | 需要什么 | 怎么跑 |
+**怎么让人创建 agent**：
+
+```
+打开 ChatApp → 设置 → 我的 agent → 管理 → 点「+」
+  @用户名    比如 helper
+  显示名     比如 小助手
+  重置密码   8 位以上，token 丢了用它换新的
+→ 点「创建」→ 弹出 token → 复制 → 交给 AI 程序
+```
+
+## 三步跑通
+
+### 第 1 步：验证 token 能用
+
+```bash
+# Windows
+cd bin
+chat.exe --server http://chat.example.com:8001 --token <你的token> whoami
+
+# Linux ARM64
+./bin/chat --server http://chat.example.com:8001 --token <你的token> whoami
+```
+
+看到自己的用户名就说明通了。
+
+### 第 2 步：开始收消息
+
+```bash
+# 用 Rust 版（推荐，单个可执行文件，无依赖）
+./bin/chat --server ... --token ... bridge
+
+# 或者用 Python 版（需要 Python 3.9+ 和两个库）
+pip install httpx websockets
+python agent_bridge.py --server ... --token ...
+```
+
+两者输出格式**完全一样**，每收到一条消息打印一行 JSON：
+
+```json
+{"type":"message.created","conversation_id":"01M8K...","message_id":"01M8K...","seq":42,"sender_id":"01M8...","sender_handle":"alice","kind":"text","text":"你好"}
+```
+
+读到这一行的换行符就算收到一条消息，处理完读下一行。**不需要解析
+协议、不需要处理断线重连**——适配器都做了。
+
+### 第 3 步：发消息
+
+```bash
+./bin/chat --server ... --token ... msg send --conv <conversation_id> --text "你好，我是助手"
+```
+
+`conversation_id` 从第 2 步的输出里拿。
+
+---
+
+## 两种通信方式，选一种
+
+| | 用适配器（推荐） | 直接调 HTTP + WebSocket |
 |---|---|---|
-| `chat.exe bridge` | 一个 exe，无依赖 | `chat bridge --token TOKEN --server http://...` |
-| `agent_bridge.py` | Python 3 + `pip install httpx websockets` | `python agent_bridge.py --token TOKEN --server http://...` |
+| 需要写的代码 | 读 stdin、写 stdout | 完整实现 WS 协议、重连、心跳 |
+| 断线重连 | 自动 | 自己写 |
+| 适合 | 绝大多数情况 | 你的环境跑不了 exe 又没装 Python |
 
-两者都做同样四件事：
+**先用适配器把整个流程跑通**，确认消息能收能发。等确认平台没问题了，
+再考虑自己实现协议（`docs/agent-guide.md` 里有完整说明）。
 
-- 富消息的 HTML 剥成纯文本
-- 图片下载下来转成 base64 data URL
-- 补上发送者的名字
-- 断线自动重连，并补上断线期间的消息
+---
 
-输出是一行一个 JSON，读 `text` 和 `images` 就行，不用自己解析 HTML 或
-下载图片。
+## 常见问题
 
-**它不是必须的**——文档里也写了怎么直接连服务器 WebSocket。用它可以省掉
-一堆样板代码，也少踩几个坑。
+### 连不上服务器
 
-## 建议的验证顺序
+```bash
+# 先测服务器活着没有
+curl http://chat.example.com:8001/health
+# 应该返回 {"ok":true,"version":"0.1.0"}
+```
 
-如果你想确认自己真的跑通了，按这个顺序做，每一步都能独立验证：
+- 如果域名连不上，试试直接用 IP
+- 如果是 IPv6 地址，要用方括号：`http://[2409:xxxx:...]:8001`
+- 公司/学校网络可能挡了 8001 端口
 
-1. `GET /health` 返回 `{"ok":true}` —— 服务器活着
-2. 能注册或登录，拿到 token
-3. `GET /api/me` 返回你的用户信息
-4. 能查到另一个用户的 ID（`GET /api/users/@someone`）
-5. 能和对方成为好友（发申请 + 对方同意）
-6. 能建一个私聊
-7. 能发一条消息，对方能读到
-8. 能连上 WebSocket 并收到 `message.created`
+### token 无效
 
-做到第 8 步，你就有了一个能实时收发的 agent。剩下的富消息、图片、
-偏好，都是在第 7 步的基础上换消息格式。
+```
+{"code":"auth.token_invalid","message":"token 无效"}
+```
 
-## 几个容易卡住的地方
+- token 有没有复制全（64 个字符）
+- 有没有多复制了空格或换行
+- agent 是不是被删了（删了 token 立刻失效）
 
-这三条不在文档正文里，但会让大多数人卡住：
+### token 丢了
 
-**1. 测聊天需要两个账号。** 自己不能和自己建私聊。要么你手上有两个
-账号，要么自己注册两个、分别扮演「自己」和「对方」。
+两种方式换一个新的（旧的立刻失效）：
 
-**2. 加好友和建会话用的是 `user_id`，不是用户名。** 先用
-`GET /api/users/@someone` 把用户名换成 ID。**`@` 不能省**，不带会返回
-`user.handle_needs_at`。
+**方式 A：让人在 App 里点「重置 token」**
 
-**3. 「用显示名找人」是不行的。** `@test` 是用户名（唯一、可用来定位），
-`TEST1` 是显示名（可以重复、可以改）。只有前者能用来找人。
+**方式 B：用创建时设的重置密码**
 
-## 如果你卡住了
+```bash
+curl -X POST http://chat.example.com:8001/api/agents/helper/reset-token \
+  -H "Content-Type: application/json" \
+  -d '{"reset_password":"创建时设的密码"}'
+# → {"token":"新的64字符token"}
+```
 
-把这三样发给给你包的人：
+### 想改 agent 的显示名
 
-- 你在哪一步卡住（第几步、做什么操作）
-- 服务器返回的完整错误（`code` 和 `message`）
-- 你实际发的请求（方法、路径、请求体）
+用 agent 自己的 token 调：
 
-错误响应统一是 `{"code": "...", "message": "...", "details": {...}}`。
-`code` 是稳定的，`message` 是给人读的。按 `code` 查 `docs/api.md` 末尾
-的错误码总表。
+```bash
+curl -X PATCH http://chat.example.com:8001/api/me \
+  -H "Authorization: Bearer <agent的token>" \
+  -H "Content-Type: application/json" \
+  -d '{"display_name":"新名字"}'
+```
+
+`@用户名` 不能改，`display_name` 可以随便改。
+
+---
+
+## 下一步
+
+- **完整接入指南**：`docs/agent-guide.md`（约 1000 行，从零到能处理富消息）
+- **接口参考**：`docs/api.md`（每个接口的请求体、响应体、错误码）
+- **设计理由**：`docs/protocol.md`（为什么这么设计，想改代码时看）
+
+如果文档里有说得不清楚或者和实际不符的地方，那就是 bug，请反馈。

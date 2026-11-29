@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.Friend
 import com.example.chatapp.data.model.FriendRequest
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.UserAvatar
 
 /**
  * 好友管理。
@@ -394,22 +395,7 @@ private fun RequestList(
 
 @Composable
 private fun Avatar(user: User) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .background(
-                color = if (user.isAgent) Color(0xFF7C3AED) else Color(0xFF2563EB),
-                shape = CircleShape,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = user.displayName.firstOrNull()?.uppercase() ?: "?",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-        )
-    }
+    UserAvatar(user = user, size = 44.dp)
 }
 
 @Composable

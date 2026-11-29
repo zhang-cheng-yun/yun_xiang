@@ -68,6 +68,7 @@ import coil.compose.AsyncImage
 import com.example.chatapp.data.BaseUrl
 import com.example.chatapp.data.model.ChatMessageView
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.UserAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -101,6 +102,10 @@ fun ChatScreen(
     vm: ChatViewModel,
     me: User,
     onBack: () -> Unit,
+    /** 私聊的对方。群聊是 null。用来在顶栏显示头像。 */
+    peer: User? = null,
+    /** 是不是群聊。true 时顶栏显示群图标。 */
+    isGroup: Boolean = false,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -177,17 +182,26 @@ fun ChatScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = state.title,
-                            style = MaterialTheme.typography.titleMedium,
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 顶栏头像：私聊显示对方头像，群聊显示群图标
+                        UserAvatar(
+                            user = peer,
+                            isGroup = isGroup,
+                            size = 34.dp,
                         )
-                        if (state.typingLabel != null) {
+                        Spacer(Modifier.width(10.dp))
+                        Column {
                             Text(
-                                text = state.typingLabel!!,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                text = state.title,
+                                style = MaterialTheme.typography.titleMedium,
                             )
+                            if (state.typingLabel != null) {
+                                Text(
+                                    text = state.typingLabel!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                     }
                 },

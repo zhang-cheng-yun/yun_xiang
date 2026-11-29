@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.ConversationSummary
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.UserAvatar
 
 /**
  * 会话列表。
@@ -169,33 +170,12 @@ private fun ConversationRow(conversation: ConversationSummary, onClick: () -> Un
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 头像：群聊用图标，私聊用对方名字的首字
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(
-                    color = if (conversation.isGroup) Color(0xFF7C3AED) else Color(0xFF2563EB),
-                    shape = CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (conversation.isGroup) {
-                Icon(
-                    Icons.Default.Group,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp),
-                )
-            } else {
-                val initial = conversation.peer?.displayName?.firstOrNull()?.uppercase() ?: "?"
-                Text(
-                    text = initial,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                )
-            }
-        }
+        // 头像：群聊用图标，私聊优先用对方设置的头像，没设置就显示首字
+        UserAvatar(
+            user = conversation.peer,
+            isGroup = conversation.isGroup,
+            size = 44.dp,
+        )
 
         Spacer(Modifier.width(14.dp))
 

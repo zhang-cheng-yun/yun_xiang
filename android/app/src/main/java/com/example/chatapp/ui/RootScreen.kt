@@ -303,7 +303,13 @@ private fun ChatRoute(
         onDispose { chatVm.onLeave() }
     }
 
-    ChatScreen(vm = chatVm, me = me, onBack = onBack)
+    ChatScreen(
+        vm = chatVm,
+        me = me,
+        onBack = onBack,
+        peer = conversation.peer,
+        isGroup = conversation.isGroup,
+    )
 }
 
 @Composable

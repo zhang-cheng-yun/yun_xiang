@@ -59,6 +59,7 @@ fun SettingsScreen(
     meLabel: String,
     socketStatus: SocketStatus,
     onLogout: () -> Unit,
+    onEditProfile: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -106,6 +107,31 @@ fun SettingsScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // ---------------- 资料 ----------------
+            item {
+                SectionCard(title = "我的资料") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                meLabel,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "显示名和头像可以改，用户名不能改",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Button(onClick = onEditProfile) { Text("编辑") }
+                    }
+                }
+            }
+
             // ---------------- 偏好 ----------------
             item {
                 SectionCard(title = "偏好") {

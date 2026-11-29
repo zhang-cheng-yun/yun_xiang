@@ -41,6 +41,8 @@ import com.example.chatapp.ui.friends.FriendsScreen
 import com.example.chatapp.ui.friends.FriendsViewModel
 import com.example.chatapp.ui.login.LoginScreen
 import com.example.chatapp.ui.login.LoginViewModel
+import com.example.chatapp.ui.profile.ProfileScreen
+import com.example.chatapp.ui.profile.ProfileViewModel
 import com.example.chatapp.ui.server.ServerScreen
 import com.example.chatapp.ui.server.ServerViewModel
 import com.example.chatapp.ui.settings.SettingsScreen
@@ -207,16 +209,35 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
                 Tab.Friends -> FriendsScreen(vm = friendsVm)
 
                 Tab.Settings -> {
-                    val settingsVm: SettingsViewModel = viewModel(
-                        key = "settings",
-                        factory = simpleFactory { SettingsViewModel(AppGraph.api, onAuthFailed) },
-                    )
-                    SettingsScreen(
-                        vm = settingsVm,
-                        meLabel = state.user.label,
-                        socketStatus = socketStatus,
-                        onLogout = { appVm.logout() },
-                    )
+                    var showProfile by remember { mutableStateOf(false) }
+
+                    if (showProfile) {
+                        val profileVm: ProfileViewModel = viewModel(
+                            key = "profile",
+                            factory = simpleFactory {
+                                ProfileViewModel(
+                                    api = AppGraph.api,
+                                    onAuthFailed = onAuthFailed,
+                                    onProfileUpdated = { user -> appVm.updateUser(user) },
+                                )
+                            },
+                        )
+                        ProfileScreen(vm = profileVm, onBack = { showProfile = false })
+                    } else {
+                        val settingsVm: SettingsViewModel = viewModel(
+                            key = "settings",
+                            factory = simpleFactory {
+                                SettingsViewModel(AppGraph.api, onAuthFailed)
+                            },
+                        )
+                        SettingsScreen(
+                            vm = settingsVm,
+                            meLabel = state.user.label,
+                            socketStatus = socketStatus,
+                            onLogout = { appVm.logout() },
+                            onEditProfile = { showProfile = true },
+                        )
+                    }
                 }
             }
         }

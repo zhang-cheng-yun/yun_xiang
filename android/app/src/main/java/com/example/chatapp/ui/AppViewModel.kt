@@ -7,6 +7,7 @@ import com.example.chatapp.data.ServerConfigStore
 import com.example.chatapp.data.SessionStore
 import com.example.chatapp.data.model.User
 import com.example.chatapp.data.model.toUser
+import com.example.chatapp.data.model.userToJson
 import com.example.chatapp.data.remote.ChatApi
 import com.example.chatapp.data.remote.ChatSocket
 import com.example.chatapp.data.remote.SocketStatus
@@ -194,6 +195,31 @@ class AppViewModel(
             socket = null
             session.clear()
             _state.value = AppState.LoggedOut
+        }
+    }
+
+    /**
+     * 用户在「编辑资料」里改完显示名或头像后调。
+     *
+     * 要同时更新两个地方：
+     * 1. `_state`（界面立刻刷新）
+     * 2. 本地存储（下次启动还是新资料，不用等网络）
+     *
+     * 注意：**不重连 WebSocket**。改资料不影响连接，重连反而会丢消息。
+     */
+    fun updateUser(user: User) {
+        val current = _state.value
+        if (current !is AppState.LoggedIn) return
+
+        val updated = current.copy(user = user)
+        _state.value = updated
+
+        viewModelScope.launch {
+            runCatching {
+                // JsonObject 的 toString() 直接就是 JSON 文本，
+                // 字段名和 toUser() 的解析一一对应，读的时候能原样还原
+                session.updateUserJson(userToJson(user).toString())
+            }
         }
     }
 

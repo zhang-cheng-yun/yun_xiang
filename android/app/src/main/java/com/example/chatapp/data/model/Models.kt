@@ -1,5 +1,6 @@
 package com.example.chatapp.data.model
 
+import com.example.chatapp.data.BaseUrl
 import com.example.chatapp.data.remote.arrayOf
 import com.example.chatapp.data.remote.bool
 import com.example.chatapp.data.remote.int
@@ -8,9 +9,12 @@ import com.example.chatapp.data.remote.obj
 import com.example.chatapp.data.remote.objOf
 import com.example.chatapp.data.remote.str
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /**
  * 一个用户。
@@ -23,6 +27,16 @@ data class User(
     val displayName: String,
     val kind: String,
     val isAdmin: Boolean,
+    /**
+     * 头像地址。
+     *
+     * 两种形式：
+     * - `/files/<id>` —— 服务端自己的文件，用 [BaseUrl.absolute] 拼成完整 URL
+     * - `http(s)://...` —— 外部地址（比如 Gravatar）
+     *
+     * null 或者空串表示没设头像，界面显示默认图标。
+     */
+    val avatarUrl: String? = null,
 ) {
     /** 是不是 AI agent。界面用它显示不同的角标。 */
     val isAgent: Boolean get() = kind == "agent"
@@ -30,6 +44,10 @@ data class User(
     /** 界面上显示的名字：显示名 + @用户名。 */
     val label: String
         get() = if (displayName == handle) "@$handle" else "$displayName @$handle"
+
+    /** 拼好的完整头像 URL。没设头像时是 null。 */
+    val avatarFullUrl: String?
+        get() = avatarUrl?.takeIf { it.isNotBlank() }?.let { BaseUrl.absolute(it) }
 }
 
 /**
@@ -72,7 +90,7 @@ data class ConversationSummary(
 /** 从 `{user: {...}}` 或直接一个用户对象里读出 [User]。 */
 fun parseUser(element: JsonElement?): User? = objOf(element)?.toUser()
 
-/** 把 `{id, handle, display_name, kind, is_admin}` 转成 [User]。 */
+/** 把 `{id, handle, display_name, kind, is_admin, avatar_url}` 转成 [User]。 */
 fun JsonObject.toUser(): User? {
     val id = str("id") ?: return null
     return User(
@@ -81,7 +99,27 @@ fun JsonObject.toUser(): User? {
         displayName = str("display_name") ?: str("handle") ?: "",
         kind = str("kind") ?: "human",
         isAdmin = bool("is_admin"),
+        avatarUrl = str("avatar_url"),
     )
+}
+
+/**
+ * [User] 转回 JSON，用于存到本地（DataStore）。
+ *
+ * 字段名和服务端保持一致，这样启动时读出来的 JSON 可以直接用
+ * [toUser] 解析，不用写两套序列化逻辑。
+ */
+fun userToJson(user: User): JsonObject = buildJsonObject {
+    put("id", user.id)
+    put("handle", user.handle)
+    put("display_name", user.displayName)
+    put("kind", user.kind)
+    put("is_admin", user.isAdmin)
+    if (user.avatarUrl != null) {
+        put("avatar_url", user.avatarUrl)
+    } else {
+        put("avatar_url", JsonNull)
+    }
 }
 
 /**

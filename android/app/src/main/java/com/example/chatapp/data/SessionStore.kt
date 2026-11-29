@@ -71,6 +71,18 @@ class SessionStore(private val context: Context) {
         context.sessionDataStore.data.map { it[Keys.USER_JSON] }.first()
 
     /**
+     * 只更新用户信息，不动 token。
+     *
+     * 用户改了显示名或头像之后调这个。token 没变（改资料不影响登录状态），
+     * 所以不用走 [save] 重新存一遍 token。
+     */
+    suspend fun updateUserJson(userJson: String) {
+        context.sessionDataStore.edit { prefs ->
+            prefs[Keys.USER_JSON] = userJson
+        }
+    }
+
+    /**
      * 保存登录会话。
      *
      * `userJson` 是服务端返回的 `user` 对象的原始 JSON，原样存下来，

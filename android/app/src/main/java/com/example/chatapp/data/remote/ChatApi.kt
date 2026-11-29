@@ -129,6 +129,44 @@ class ChatApi(private val http: HttpClient) {
     suspend fun me(): JsonObject = http.request("GET", "/api/me")
 
     /**
+     * 修改自己的资料。
+     *
+     * ## 三个参数的三态含义
+     *
+     * 服务端要能区分「不改这个字段」和「把它清空」，所以两个参数都是可空的：
+     *
+     * ```
+     * updateProfile(displayName = "新名字", avatarUrl = null)
+     *   → {"display_name": "新名字"}       只改名字，头像不动
+     *
+     * updateProfile(displayName = null, avatarUrl = "/files/abc")
+     *   → {"avatar_url": "/files/abc"}     只改头像
+     *
+     * updateProfile(displayName = null, avatarUrl = "")
+     *   → {"avatar_url": ""}               清空头像（服务端把空串当清空）
+     * ```
+     *
+     * **注意**：`avatarUrl = null` 表示「不改」，`avatarUrl = ""` 才是「清空」。
+     * 这个区别容易搞混，调用时要想清楚。
+     *
+     * ## 为什么不能改用户名
+     *
+     * `handle` 是登录凭据，也是别人找你的唯一标识。改了会导致所有 `@旧名字`
+     * 失效、好友列表里的引用对不上。显示名可以随便改，因为它只是显示用的。
+     */
+    suspend fun updateProfile(
+        displayName: String? = null,
+        avatarUrl: String? = null,
+    ): JsonObject = http.request("PATCH", "/api/me", jsonBody {
+        putIfNotNull("display_name", displayName)
+        // avatarUrl 非 null 时一定要写进去（哪怕是空串），
+        // 空串是「清空头像」的约定
+        if (avatarUrl != null) {
+            put("avatar_url", avatarUrl)
+        }
+    })
+
+    /**
      * 按 `@用户名` 查人。
      *
      * **必须带 `@`**。不带会返回 `user.handle_needs_at`。

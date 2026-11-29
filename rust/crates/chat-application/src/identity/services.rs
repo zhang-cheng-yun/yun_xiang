@@ -247,6 +247,118 @@ impl WhoAmI {
     }
 }
 
+/// 修改自己的资料：显示名和头像。
+///
+/// ## 为什么用 `Option<Option<String>>` 表示头像
+///
+/// 这里要区分**三种**情况，不能只用 `Option<String>`：
+///
+/// ```json
+/// {"display_name": "新名字"}          ← 只改名字，头像不动
+/// {"avatar_url": "/files/abc"}        ← 设置头像
+/// {"avatar_url": null}                ← 清空头像
+/// ```
+///
+/// - `None`             请求里没提这个字段 → 不改
+/// - `Some(None)`       请求里是 `null`      → 清空
+/// - `Some(Some(url))`  请求里是字符串      → 设置
+///
+/// serde 的 `Option<Option<T>>` + `#[serde(default, deserialize_with = ...)]`
+/// 能正确区分「字段缺失」和「字段是 null」。如果只用 `Option<String>`，
+/// 两种情况都会变成 `None`，清空头像就没法表达了。
+///
+/// ## 为什么不改用户名（handle）
+///
+/// `handle` 是登录凭据，也是别人找你的唯一标识。改了会导致：
+/// - 已经发出去的 `@旧名字` 全部失效
+/// - 别人的好友列表、聊天记录里的引用对不上
+/// - 登录方式变了，用户自己可能都记不住
+///
+/// 显示名可以随便改，因为它只是「显示用」，允许重复。
+pub struct UpdateProfile {
+    users: Arc<dyn UserStore>,
+}
+
+/// 修改资料时允许改的字段。全部可选，只改传了的那部分。
+#[derive(Debug, Default, Clone)]
+pub struct UpdateProfileInput {
+    /// `None` = 不改；`Some(name)` = 改成 name
+    pub display_name: Option<String>,
+
+    /// `None` = 不改；`Some(None)` = 清空；`Some(Some(url))` = 设置
+    pub avatar_url: Option<Option<String>>,
+}
+
+impl UpdateProfile {
+    pub fn new(users: Arc<dyn UserStore>) -> Self {
+        Self { users }
+    }
+
+    pub async fn execute(&self, user_id: &UserId, input: &UpdateProfileInput) -> Result<User> {
+        let mut user = self
+            .users
+            .get_by_id(user_id)
+            .await?
+            .ok_or_else(|| AppError::not_found(user::NOT_FOUND, "用户不存在"))?;
+
+        if let Some(name) = &input.display_name {
+            let trimmed = name.trim();
+            validate_display_name(trimmed)?;
+            user.display_name = trimmed.to_string();
+        }
+
+        if let Some(avatar) = &input.avatar_url {
+            match avatar {
+                // 空字符串和 null 等价，都当作「清空」
+                None => user.avatar_url = None,
+                Some(url) if url.trim().is_empty() => user.avatar_url = None,
+                Some(url) => {
+                    let trimmed = url.trim();
+                    validate_avatar_url(trimmed)?;
+                    user.avatar_url = Some(trimmed.to_string());
+                }
+            }
+        }
+
+        self.users.update(&user).await?;
+        Ok(user)
+    }
+}
+
+/// 头像地址只能是这两种形式。
+///
+/// 1. **服务端自己的文件**：`/files/<file_id>`
+///    客户端上传图片后拿到这个路径，再把它设成头像。
+///
+/// 2. **外部 URL**：`http://` 或 `https://` 开头
+///    允许用户用 Gravatar 之类的外部头像。
+///
+/// **为什么不能是任意字符串**：`avatar_url` 会被客户端直接拿去加载图片。
+/// 如果不校验，用户可以填 `javascript:alert(1)` 或者 `file:///etc/passwd`，
+/// 轻则加载失败，重则（在网页版里）变成 XSS 载体。
+fn validate_avatar_url(url: &str) -> Result<()> {
+    if url.len() > 512 {
+        return Err(AppError::validation(
+            auth::INVALID_DISPLAY_NAME,
+            "头像地址太长（最长 512 个字符）",
+        ));
+    }
+
+    let ok = url.starts_with("/files/")
+        || url.starts_with("http://")
+        || url.starts_with("https://");
+
+    if ok {
+        Ok(())
+    } else {
+        Err(AppError::validation(
+            auth::INVALID_DISPLAY_NAME,
+            "头像地址格式不对：应该是 /files/<id> 或 http(s):// 开头",
+        )
+        .with_details("input", url))
+    }
+}
+
 /// 按 `@用户名` 精确查人。
 ///
 /// 为什么要求 @ 前缀

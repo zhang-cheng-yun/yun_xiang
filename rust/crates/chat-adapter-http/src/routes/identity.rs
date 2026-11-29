@@ -4,8 +4,9 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chat_application::identity::UpdateProfileInput;
 use chat_common::errors::AppError;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
 use crate::auth::Authed;
@@ -20,7 +21,7 @@ pub fn router() -> Router<AppDeps> {
         .route("/api/auth/register", post(register))
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
-        .route("/api/me", get(me))
+        .route("/api/me", get(me).patch(update_profile))
         .route("/api/users/:handle", get(find_user))
         .route("/api/agents", post(create_agent))
 }
@@ -103,6 +104,83 @@ async fn logout(State(deps): State<AppDeps>, authed: Authed) -> ApiResult {
 
 async fn me(State(deps): State<AppDeps>, authed: Authed) -> ApiResult {
     match deps.whoami.execute(&authed.claims.user_id).await {
+        Ok(user) => Ok(Json(json!({ "user": user_to_json(&user) }))),
+        Err(e) => Err(into_response(e)),
+    }
+}
+
+/// 修改自己的资料。
+///
+/// ## 为什么用 PATCH 而不是 PUT
+///
+/// `PATCH` 的语义是「只改我传的字段」，`PUT` 是「用我传的整体替换」。
+///
+/// ```
+/// PATCH /api/me {"display_name": "新名字"}
+///   → 只改显示名，头像保持不变
+///
+/// PUT /api/me {"display_name": "新名字"}
+///   → 按 REST 语义，没传的 avatar_url 应该被清空
+/// ```
+///
+/// 我们的需求是前者。用 PATCH 语义更准，客户端也不用每次把全部字段传上来。
+///
+/// ## 请求体
+///
+/// ```json
+/// {"display_name": "新名字"}
+/// {"avatar_url": "/files/01ABC"}
+/// {"avatar_url": null}                      ← 清空头像
+/// {"display_name": "新名字", "avatar_url": "/files/01ABC"}
+/// ```
+///
+/// 用户名（handle）**不能改**，原因见 `UpdateProfile` 的文档。
+#[derive(Deserialize)]
+struct UpdateProfileBody {
+    /// `None` = 请求里没这个字段
+    #[serde(default)]
+    display_name: Option<String>,
+
+    /// 三层含义：
+    /// - 字段缺失 → `None`（`#[serde(default)]` 给的）
+    /// - 字段是 null → `Some(None)`
+    /// - 字段是字符串 → `Some(Some(url))`
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    avatar_url: Option<Option<String>>,
+}
+
+/// 让 serde 能区分「字段缺失」和「字段是 null」。
+///
+/// 普通的 `Option<Option<String>>` 在没有这个函数时会出问题：
+/// serde 默认把 `null` 和「缺失」都解析成外层的 `None`，
+/// 于是「清空头像」这个操作没法表达。
+///
+/// 这个函数在字段**存在**时才会被调用（缺失时走 `#[serde(default)]`），
+/// 所以这里返回 `Some(...)` 就能表达「字段存在」。
+fn deserialize_optional_nullable<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Some(Option::<String>::deserialize(deserializer)?))
+}
+
+async fn update_profile(
+    State(deps): State<AppDeps>,
+    authed: Authed,
+    Json(body): Json<UpdateProfileBody>,
+) -> ApiResult {
+    let input = UpdateProfileInput {
+        display_name: body.display_name,
+        avatar_url: body.avatar_url,
+    };
+
+    match deps
+        .update_profile
+        .execute(&authed.claims.user_id, &input)
+        .await
+    {
         Ok(user) => Ok(Json(json!({ "user": user_to_json(&user) }))),
         Err(e) => Err(into_response(e)),
     }

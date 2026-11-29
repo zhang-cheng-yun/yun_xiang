@@ -16,5 +16,5 @@ pub mod services;
 
 pub use services::{
     CreateAgent, CreateAgentResult, FindUserByHandle, Login, LoginResult, Logout, RegisterUser,
-    VerifyToken, WhoAmI,
+    UpdateProfile, UpdateProfileInput, VerifyToken, WhoAmI,
 };

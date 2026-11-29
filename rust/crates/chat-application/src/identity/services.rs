@@ -326,6 +326,18 @@ impl UpdateProfile {
     }
 
     pub async fn execute(&self, user_id: &UserId, input: &UpdateProfileInput) -> Result<User> {
+        // 两个字段都没给 → 报错而不是静默返回 200。
+        //
+        // 静默返回的话，调用方以为自己改了什么，实际什么都没变——
+        // 这种「看起来成功的空操作」很难排查。明确报错能让 bug 立刻暴露：
+        // 要么字段名拼错了，要么序列化时被丢掉了。
+        if input.display_name.is_none() && input.avatar_url.is_none() {
+            return Err(AppError::validation(
+                auth::NOTHING_TO_UPDATE,
+                "没有要修改的字段：请提供 display_name 或 avatar_url",
+            ));
+        }
+
         let mut user = self
             .users
             .get_by_id(user_id)
@@ -370,7 +382,7 @@ impl UpdateProfile {
 fn validate_avatar_url(url: &str) -> Result<()> {
     if url.len() > 512 {
         return Err(AppError::validation(
-            auth::INVALID_DISPLAY_NAME,
+            auth::INVALID_AVATAR_URL,
             "头像地址太长（最长 512 个字符）",
         ));
     }
@@ -383,7 +395,7 @@ fn validate_avatar_url(url: &str) -> Result<()> {
         Ok(())
     } else {
         Err(AppError::validation(
-            auth::INVALID_DISPLAY_NAME,
+            auth::INVALID_AVATAR_URL,
             "头像地址格式不对：应该是 /files/<id> 或 http(s):// 开头",
         )
         .with_details("input", url))

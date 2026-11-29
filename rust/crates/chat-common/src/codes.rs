@@ -15,6 +15,14 @@ pub mod auth {
     pub const INVALID_HANDLE: &str = "auth.invalid_handle";
     pub const INVALID_PASSWORD: &str = "auth.invalid_password";
     pub const INVALID_DISPLAY_NAME: &str = "auth.invalid_display_name";
+
+    /// 头像地址不合法。
+    ///
+    /// 单独一个码而不是复用 `invalid_display_name`：客户端据此能告诉用户
+    /// 「是头像出了问题」而不是「是名字出了问题」。原来复用的时候，
+    /// 用户填错头像 URL 会看到「显示名不合法」，完全对不上。
+    pub const INVALID_AVATAR_URL: &str = "auth.invalid_avatar_url";
+
     pub const NOTHING_TO_UPDATE: &str = "auth.nothing_to_update";
     pub const REGISTRATION_CLOSED: &str = "auth.registration_closed";
 

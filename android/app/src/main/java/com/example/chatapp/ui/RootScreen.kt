@@ -1,0 +1,318 @@
+package com.example.chatapp.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.chatapp.AppGraph
+import com.example.chatapp.data.model.ConversationSummary
+import com.example.chatapp.data.remote.str
+import com.example.chatapp.ui.chat.ChatScreen
+import com.example.chatapp.ui.chat.ChatViewModel
+import com.example.chatapp.ui.conversations.ConversationListScreen
+import com.example.chatapp.ui.conversations.ConversationListViewModel
+import com.example.chatapp.ui.friends.FriendsScreen
+import com.example.chatapp.ui.friends.FriendsViewModel
+import com.example.chatapp.ui.login.LoginScreen
+import com.example.chatapp.ui.login.LoginViewModel
+import com.example.chatapp.ui.server.ServerScreen
+import com.example.chatapp.ui.server.ServerViewModel
+import com.example.chatapp.ui.settings.SettingsScreen
+import com.example.chatapp.ui.settings.SettingsViewModel
+
+/** 底部导航的三个页签。 */
+private enum class Tab { Conversations, Friends, Settings }
+
+/**
+ * 根界面：根据登录状态、当前页签、是否打开会话决定显示什么。
+ *
+ * ```
+ * AppState.Loading                          → 加载指示
+ * AppState.LoggedOut                        → 登录页
+ * AppState.LoggedIn + 没打开会话 + 某个页签   → 对应页签（带底部导航）
+ * AppState.LoggedIn + 打开了会话              → 聊天界面（全屏，隐藏底部导航）
+ * ```
+ *
+ * ## 为什么聊天界面要隐藏底部导航
+ *
+ * 聊天需要最大的垂直空间（消息列表 + 输入框 + 键盘）。
+ * 底部导航再占 80dp，能显示的消息就少了。而且聊天是一个「专注」的界面，
+ * 用户要切页签应该先返回。
+ *
+ * ## 为什么用 `mutableStateOf` 而不是 Navigation Compose
+ *
+ * 现在只有一层跳转和三个页签。引入 Navigation 要写 NavHost、路由、
+ * 参数序列化，代码量翻倍但收益为零。
+ *
+ * 等以后有「群详情页」等更深的层级时再引入。
+ */
+@Composable
+fun RootScreen() {
+    val appVm: AppViewModel = viewModel(
+        factory = simpleFactory {
+            AppViewModel(AppGraph.session, AppGraph.serverConfig, AppGraph.api)
+        }
+    )
+    val appState by appVm.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        appVm.bootstrap()
+    }
+
+    when (val state = appState) {
+        is AppState.Loading -> LoadingScreen()
+
+        // 还没配服务器地址。首次安装时是这个状态。
+        is AppState.ServerNeeded -> {
+            val serverVm: ServerViewModel = viewModel(
+                key = "server-first-run",
+                factory = simpleFactory {
+                    ServerViewModel(AppGraph.serverConfig, AppGraph.api)
+                },
+            )
+            ServerScreen(
+                vm = serverVm,
+                isFirstRun = true,
+                onDone = { url -> appVm.onServerConfigured(url) },
+            )
+        }
+
+        is AppState.LoggedOut -> {
+            var showServerSettings by remember { mutableStateOf(false) }
+
+            if (showServerSettings) {
+                val serverVm: ServerViewModel = viewModel(
+                    key = "server-settings",
+                    factory = simpleFactory {
+                        ServerViewModel(AppGraph.serverConfig, AppGraph.api)
+                    },
+                )
+                ServerScreen(
+                    vm = serverVm,
+                    isFirstRun = false,
+                    onDone = { url -> appVm.onServerConfigured(url) },
+                    onCancel = { showServerSettings = false },
+                )
+                return@RootScreen
+            }
+
+            val loginVm: LoginViewModel = viewModel(
+                key = "login",
+                factory = simpleFactory { LoginViewModel(AppGraph.api) },
+            )
+            LoginScreen(
+                vm = loginVm,
+                onSuccess = { token, userJson -> appVm.onLoggedIn(token, userJson) },
+                onOpenServerSettings = { showServerSettings = true },
+            )
+        }
+
+        is AppState.LoggedIn -> LoggedInRoot(state = state, appVm = appVm)
+    }
+}
+
+@Composable
+private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
+    var tab by remember { mutableStateOf(Tab.Conversations) }
+    var openConversation by remember { mutableStateOf<ConversationSummary?>(null) }
+
+    val onAuthFailed = remember(appVm) { { appVm.onAuthFailed() } }
+    val socketStatus by appVm.socketStatus.collectAsStateWithLifecycle()
+
+    val conversationsVm: ConversationListViewModel = viewModel(
+        key = "conversations",
+        factory = simpleFactory { ConversationListViewModel(AppGraph.api) },
+    )
+    LaunchedEffect(conversationsVm, onAuthFailed) {
+        conversationsVm.onAuthFailed = onAuthFailed
+    }
+
+    val friendsVm: FriendsViewModel = viewModel(
+        key = "friends",
+        factory = simpleFactory { FriendsViewModel(AppGraph.api, onAuthFailed) },
+    )
+
+    // 好友页建好私聊后跳到聊天
+    val openConv by rememberUpdatedState<(ConversationSummary) -> Unit> { conv ->
+        openConversation = conv
+    }
+    LaunchedEffect(friendsVm, openConv) {
+        friendsVm.onOpenConversation = openConv
+    }
+
+    // 实时事件：会话列表刷新「最后一条消息」和未读数
+    LaunchedEffect(conversationsVm, appVm) {
+        appVm.events.collect { event ->
+            if (event.str("type") == "message.created") {
+                conversationsVm.refresh()
+            }
+        }
+    }
+
+    val current = openConversation
+    if (current != null) {
+        // 聊天界面全屏，不带底部导航
+        ChatRoute(
+            conversation = current,
+            me = state.user,
+            appVm = appVm,
+            onAuthFailed = onAuthFailed,
+            onBack = {
+                openConversation = null
+                conversationsVm.refresh()
+            },
+        )
+        return
+    }
+
+    // 用 Column + NavigationBar 而不是 Scaffold：
+    // 三个内层 Screen 各自都有 Scaffold（带 TopAppBar），再套一层 Scaffold
+    // 会产生两层 padding，界面会多出空白。
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f)) {
+            when (tab) {
+                Tab.Conversations -> ConversationListScreen(
+                    vm = conversationsVm,
+                    me = state.user,
+                    onLogout = { appVm.logout() },
+                    onOpenConversation = { openConversation = it },
+                )
+
+                Tab.Friends -> FriendsScreen(vm = friendsVm)
+
+                Tab.Settings -> {
+                    val settingsVm: SettingsViewModel = viewModel(
+                        key = "settings",
+                        factory = simpleFactory { SettingsViewModel(AppGraph.api, onAuthFailed) },
+                    )
+                    SettingsScreen(
+                        vm = settingsVm,
+                        meLabel = state.user.label,
+                        socketStatus = socketStatus,
+                        onLogout = { appVm.logout() },
+                    )
+                }
+            }
+        }
+
+        NavigationBar {
+            NavigationBarItem(
+                selected = tab == Tab.Conversations,
+                onClick = { tab = Tab.Conversations },
+                icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) },
+                label = { Text("会话") },
+            )
+            NavigationBarItem(
+                selected = tab == Tab.Friends,
+                onClick = { tab = Tab.Friends },
+                icon = { Icon(Icons.Default.People, contentDescription = null) },
+                label = { Text("好友") },
+            )
+            NavigationBarItem(
+                selected = tab == Tab.Settings,
+                onClick = { tab = Tab.Settings },
+                icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                label = { Text("设置") },
+            )
+        }
+    }
+}
+
+/**
+ * 聊天路由。
+ *
+ * 单独抽出来是因为它要创建 `ChatViewModel` 并处理「离开时清理」的副作用。
+ * 放在 `LoggedInRoot` 里会让那个函数变得很长。
+ */
+@Composable
+private fun ChatRoute(
+    conversation: ConversationSummary,
+    me: com.example.chatapp.data.model.User,
+    appVm: AppViewModel,
+    onAuthFailed: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val chatVm: ChatViewModel = viewModel(
+        key = "chat-${conversation.id}",
+        factory = simpleFactory {
+            ChatViewModel(
+                conversationId = conversation.id,
+                title = conversation.displayTitle,
+                me = me,
+                api = AppGraph.api,
+                events = appVm.events,
+                onAuthFailed = onAuthFailed,
+            )
+        },
+    )
+
+    // 把「发 typing」注入进去（ChatViewModel 不直接依赖 AppViewModel）
+    val typingSender by rememberUpdatedState<(String) -> Unit> { id -> appVm.sendTyping(id) }
+    LaunchedEffect(chatVm, typingSender) {
+        chatVm.onTyping = typingSender
+    }
+
+    DisposableEffect(chatVm) {
+        onDispose { chatVm.onLeave() }
+    }
+
+    ChatScreen(vm = chatVm, me = me, onBack = onBack)
+}
+
+@Composable
+private fun LoadingScreen() {
+    Surface(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "正在启动…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 把 lambda 包成 `ViewModelProvider.Factory`。
+ *
+ * 系统的默认工厂只能创建无参构造的 ViewModel。我们的 ViewModel 都要传
+ * `ChatApi` 之类的依赖，所以要自己写工厂。这个辅助函数省掉重复的样板。
+ */
+private fun <T : androidx.lifecycle.ViewModel> simpleFactory(
+    create: () -> T,
+): androidx.lifecycle.ViewModelProvider.Factory =
+    object : androidx.lifecycle.ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <VM : androidx.lifecycle.ViewModel> create(modelClass: Class<VM>): VM =
+            create() as VM
+    }

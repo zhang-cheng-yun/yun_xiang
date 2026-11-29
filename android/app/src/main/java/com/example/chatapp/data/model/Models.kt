@@ -1,0 +1,230 @@
+package com.example.chatapp.data.model
+
+import com.example.chatapp.data.remote.arrayOf
+import com.example.chatapp.data.remote.bool
+import com.example.chatapp.data.remote.int
+import com.example.chatapp.data.remote.long
+import com.example.chatapp.data.remote.obj
+import com.example.chatapp.data.remote.objOf
+import com.example.chatapp.data.remote.str
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/**
+ * 一个用户。
+ *
+ * 对应服务端的 `User`。字段和后端完全一致，只是名字转成 Kotlin 风格。
+ */
+data class User(
+    val id: String,
+    val handle: String,
+    val displayName: String,
+    val kind: String,
+    val isAdmin: Boolean,
+) {
+    /** 是不是 AI agent。界面用它显示不同的角标。 */
+    val isAgent: Boolean get() = kind == "agent"
+
+    /** 界面上显示的名字：显示名 + @用户名。 */
+    val label: String
+        get() = if (displayName == handle) "@$handle" else "$displayName @$handle"
+}
+
+/**
+ * 会话列表里的一项。
+ *
+ * 服务端已经把「显示标题」「对方是谁」「最后一条消息」「未读数」都算好了，
+ * 客户端直接用。这是 Python/Rust 版就定下的设计——让服务器算，避免前端为
+ * 每个会话再查一次成员（N+1 请求）。
+ */
+data class ConversationSummary(
+    val id: String,
+    /** `direct` 或 `group` */
+    val kind: String,
+    /** 群名。私聊是 null。 */
+    val title: String?,
+    /** 列表上显示的文字：群聊是群名，私聊是对方显示名。 */
+    val displayTitle: String,
+    /** 私聊的对方。群聊是 null。 */
+    val peer: User?,
+    /** 最后一条消息的文本。没消息时是 null。 */
+    val lastMessageText: String?,
+    /** 最后一条消息的 seq。 */
+    val lastMessageSeq: Long,
+    /** 未读数。 */
+    val unreadCount: Int,
+    /** 我在这个会话里的角色：owner / admin / member。 */
+    val myRole: String,
+) {
+    val isGroup: Boolean get() = kind == "group"
+    val isDirect: Boolean get() = kind == "direct"
+}
+
+// ---------------------------------------------------------------------------
+// JSON → 模型
+//
+// 这些函数放在同一个文件里，因为它们和上面的模型一一对应。
+// 服务端加字段时，只有这里要改。
+// ---------------------------------------------------------------------------
+
+/** 从 `{user: {...}}` 或直接一个用户对象里读出 [User]。 */
+fun parseUser(element: JsonElement?): User? = objOf(element)?.toUser()
+
+/** 把 `{id, handle, display_name, kind, is_admin}` 转成 [User]。 */
+fun JsonObject.toUser(): User? {
+    val id = str("id") ?: return null
+    return User(
+        id = id,
+        handle = str("handle") ?: "",
+        displayName = str("display_name") ?: str("handle") ?: "",
+        kind = str("kind") ?: "human",
+        isAdmin = bool("is_admin"),
+    )
+}
+
+/**
+ * 解析会话列表。
+ *
+ * 服务端返回 `{conversations: [{conversation, membership, display_title, peer, last_message, unread_count}]}`。
+ */
+fun parseConversationList(root: JsonObject): List<ConversationSummary> =
+    arrayOf(root["conversations"]).mapNotNull { parseConversationSummary(it) }
+
+/**
+ * 解析单个会话项。
+ *
+ * 有两个地方用：
+ * - 列表里的每一项
+ * - `POST /api/conversations` 的响应（`{conversation: {...}}`，字段更少）
+ */
+fun parseConversationSummary(item: JsonObject): ConversationSummary? {
+    val conv = item.obj("conversation") ?: return null
+    val membership = item.obj("membership")
+    val lastMessage = item.obj("last_message")
+
+    return ConversationSummary(
+        id = conv.str("id") ?: return null,
+        kind = conv.str("kind") ?: "direct",
+        title = conv.str("title"),
+        displayTitle = item.str("display_title")
+            ?: conv.str("title")
+            ?: "会话",
+        peer = parseUser(item["peer"]),
+        lastMessageText = lastMessage?.str("text"),
+        lastMessageSeq = lastMessage?.long("seq") ?: 0L,
+        unreadCount = item.int("unread_count") ?: 0,
+        myRole = membership?.str("role") ?: "member",
+    )
+}
+
+/** 解析单条消息。 */
+data class ChatMessageView(
+    val id: String,
+    val conversationId: String,
+    val seq: Long,
+    val senderId: String,
+    /** `text` / `rich` / `image` */
+    val kind: String,
+    /** 纯文本内容。富消息已被服务端剥成文本，图片是 `[图片]` 占位。 */
+    val text: String,
+    /** 图片消息的完整 URL。其它类型是 null。 */
+    val imageUrl: String?,
+    /** 分段消息的每一段。单段消息也有一个元素。 */
+    val segments: List<MessageSegment>,
+    val createdAt: Long,
+)
+
+data class MessageSegment(val text: String, val delayMs: Long)
+
+fun JsonObject.toMessage(): ChatMessageView? {
+    val id = str("id") ?: return null
+    return ChatMessageView(
+        id = id,
+        conversationId = str("conversation_id") ?: "",
+        seq = long("seq") ?: 0L,
+        senderId = str("sender_id") ?: "",
+        kind = str("kind") ?: "text",
+        text = str("text") ?: "",
+        imageUrl = str("image_url"),
+        segments = arrayOf(this["segments"]).map {
+            MessageSegment(
+                text = it.str("text") ?: "",
+                delayMs = it.long("delay_ms") ?: 0L,
+            )
+        },
+        createdAt = long("created_at") ?: 0L,
+    )
+}
+
+/** 解析消息列表。 */
+fun parseMessageList(root: JsonObject): List<ChatMessageView> =
+    arrayOf(root["messages"]).mapNotNull { it.toMessage() }
+
+// ---------------------------------------------------------------------------
+// 好友
+// ---------------------------------------------------------------------------
+
+/** 一个好友。 */
+data class Friend(
+    val user: User,
+    /** 成为好友的时间（毫秒）。 */
+    val since: Long,
+)
+
+/**
+ * 一条好友申请。
+ *
+ * `other` 是「对方」：
+ * - 对收到的人来说是发送者
+ * - 对发出的人来说是接收者
+ *
+ * 服务端在响应里已经把 `other` 填好了，客户端不用自己判断方向。
+ */
+data class FriendRequest(
+    val id: String,
+    val fromUserId: String,
+    val toUserId: String,
+    val message: String?,
+    /** `pending` / `accepted` / `rejected` / `withdrawn` */
+    val status: String,
+    val createdAt: Long,
+    val other: User?,
+) {
+    val isPending: Boolean get() = status == "pending"
+
+    /** 界面显示的说明文字。 */
+    val statusLabel: String
+        get() = when (status) {
+            "pending" -> "等待处理"
+            "accepted" -> "已同意"
+            "rejected" -> "已拒绝"
+            "withdrawn" -> "已撤回"
+            else -> status
+        }
+}
+
+fun parseFriendList(root: JsonObject): List<Friend> =
+    arrayOf(root["friends"]).mapNotNull { item ->
+        val user = parseUser(item["user"]) ?: return@mapNotNull null
+        Friend(user = user, since = item.long("since") ?: 0L)
+    }
+
+fun parseFriendRequests(root: JsonObject): List<FriendRequest> =
+    arrayOf(root["requests"]).mapNotNull { item ->
+        val id = item.str("id") ?: return@mapNotNull null
+        FriendRequest(
+            id = id,
+            fromUserId = item.str("from_user_id") ?: "",
+            toUserId = item.str("to_user_id") ?: "",
+            message = item.str("message"),
+            status = item.str("status") ?: "pending",
+            createdAt = item.long("created_at") ?: 0L,
+            other = parseUser(item["other"]),
+        )
+    }
+
+/** 读 JSON 元素里的字符串内容，是 JSON null 时返回 null。 */
+private fun JsonElement.asStringOrNull(): String? =
+    if (this is JsonPrimitive) contentOrNull else null

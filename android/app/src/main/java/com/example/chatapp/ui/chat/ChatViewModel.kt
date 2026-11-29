@@ -1,0 +1,354 @@
+package com.example.chatapp.ui.chat
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.chatapp.data.model.ChatMessageView
+import com.example.chatapp.data.model.User
+import com.example.chatapp.data.model.parseMessageList
+import com.example.chatapp.data.model.toMessage
+import com.example.chatapp.data.remote.ApiException
+import com.example.chatapp.data.remote.ChatApi
+import com.example.chatapp.data.remote.NetworkException
+import com.example.chatapp.data.remote.int
+import com.example.chatapp.data.remote.long
+import com.example.chatapp.data.remote.obj
+import com.example.chatapp.data.remote.str
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+
+data class ChatUiState(
+    val title: String = "",
+    val messages: List<ChatMessageView> = emptyList(),
+    val loading: Boolean = true,
+    val sending: Boolean = false,
+    val error: String? = null,
+    /** 输入框的内容。放这里而不是 Compose 局部状态，因为发送失败要保留它。 */
+    val input: String = "",
+    /** 对方正在输入。null 表示没有。 */
+    val typingLabel: String? = null,
+)
+
+/**
+ * 一个会话的聊天界面。
+ *
+ * ## 数据从哪来
+ *
+ * 1. **历史**：进入时调 `GET /api/conversations/{id}/messages`
+ * 2. **实时**：订阅 `AppViewModel.events` 里的 `message.created`
+ * 3. **自己发的**：`POST` 成功后服务端也会推一条 `message.created` 给我自己，
+ *    但为了「点了发送立刻显示」，本地先乐观插入一条。等推送到了按 id 去重。
+ *
+ * ## 为什么已读要在两处上报
+ *
+ * - 进入会话时：把已有的消息全部标为已读
+ * - 收到新消息时：如果界面在前台，也标已读
+ *
+ * 只做第一处的话，用户开着聊天页收到新消息，未读数会一直涨。
+ */
+class ChatViewModel(
+    private val conversationId: String,
+    private val title: String,
+    private val me: User,
+    private val api: ChatApi,
+    events: SharedFlow<JsonObject>,
+    private val onAuthFailed: () -> Unit,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(ChatUiState(title = title))
+    val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    /** 已经上报过的已读位置，避免重复发请求。 */
+    private var lastReportedRead = 0L
+
+    /** 「正在输入」的节流：最多每 3 秒发一次。 */
+    private var lastTypingSentAt = 0L
+
+    /** 正在输入的提示自动消失。 */
+    private var typingClearJob: Job? = null
+
+    init {
+        loadHistory()
+        observeEvents(events)
+    }
+
+    private fun observeEvents(events: SharedFlow<JsonObject>) {
+        viewModelScope.launch {
+            events.collect { event ->
+                when (event.str("type")) {
+                    "message.created" -> {
+                        val message = event.obj("message")?.toMessage() ?: return@collect
+                        if (message.conversationId != conversationId) return@collect
+                        onIncomingMessage(message)
+                    }
+
+                    "typing" -> {
+                        val userId = event.str("user_id") ?: return@collect
+                        if (userId == me.id) return@collect
+                        showTyping()
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    /** 读历史。 */
+    fun loadHistory() {
+        _state.update { it.copy(loading = true, error = null) }
+
+        viewModelScope.launch {
+            try {
+                val response = api.messages(conversationId)
+                val list = parseMessageList(response)
+                _state.update { it.copy(loading = false, messages = list, error = null) }
+                reportReadIfNeeded(list)
+            } catch (e: NetworkException) {
+                _state.update { it.copy(loading = false, error = "连不上服务器：${e.message}") }
+            } catch (e: ApiException) {
+                if (e.isAuthError) onAuthFailed()
+                else _state.update { it.copy(loading = false, error = e.displayMessage()) }
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = e.message ?: "未知错误") }
+            }
+        }
+    }
+
+    /** 输入框内容变化。同时节流地发「正在输入」。 */
+    fun onInputChange(value: String) {
+        _state.update { it.copy(input = value) }
+
+        val now = System.currentTimeMillis()
+        if (value.isNotEmpty() && now - lastTypingSentAt > 3000) {
+            lastTypingSentAt = now
+            // 由上层（AppViewModel）发，这里只管节流
+            onTyping?.invoke(conversationId)
+        }
+    }
+
+    /**
+     * 发图片。
+     *
+     * ## 为什么字节要由调用方读好
+     *
+     * 读文件内容是 Android 平台操作（需要 `ContentResolver`）。如果 ViewModel
+     * 自己读，它就得依赖 `Context`，变成 `AndroidViewModel`，测试时没法脱离
+     * 真机跑。现在 Composable 读好字节传进来，ViewModel 只负责「上传 + 发消息」。
+     *
+     * ## 流程
+     *
+     * ```
+     * 1. 上传字节 → 拿到 file_id
+     * 2. 用 file_id 发一条 image 消息
+     * ```
+     *
+     * 两步分开是因为服务端要求「文件必须先存在」（否则会存下一条永远打不开的
+     * 图片消息）。服务端会检查，所以上传失败就直接停，不发消息。
+     */
+    fun sendImage(bytes: ByteArray, contentType: String, filename: String) {
+        if (_state.value.sending) return
+
+        _state.update { it.copy(sending = true, error = null) }
+
+        viewModelScope.launch {
+            try {
+                // 第一步：上传
+                val uploaded = api.uploadFile(bytes, contentType, filename)
+                val fileId = uploaded.str("id")
+                if (fileId.isNullOrEmpty()) {
+                    _state.update {
+                        it.copy(sending = false, error = "上传成功但服务器没返回文件 ID")
+                    }
+                    return@launch
+                }
+
+                // 第二步：发消息
+                val response = api.sendImage(conversationId, fileId)
+                val real = response.obj("message")?.toMessage()
+
+                if (real != null) {
+                    _state.update { current ->
+                        // 和 send() 一样的去重逻辑：服务端会同时用 WebSocket
+                        // 广播和 HTTP 响应给同一条消息，不能插两次。
+                        //
+                        // 注意 sending 一定要复位——之前这里在「消息已存在」
+                        // 分支直接返回 current，导致 sending 永远是 true，
+                        // 发送按钮一直转圈。
+                        if (current.messages.any { it.id == real.id }) {
+                            current.copy(sending = false)
+                        } else {
+                            current.copy(sending = false, messages = current.messages + real)
+                        }
+                    }
+                    reportReadIfNeeded(listOf(real))
+                } else {
+                    _state.update { it.copy(sending = false) }
+                }
+            } catch (e: ApiException) {
+                if (e.isAuthError) onAuthFailed()
+                _state.update {
+                    it.copy(
+                        sending = false,
+                        error = when (e.code) {
+                            "file.unsupported_image" -> "这个文件不是支持的图片格式（只接受 png/jpeg/gif/webp）"
+                            "file.too_large" -> "图片太大了（上限 50 MB）"
+                            else -> e.displayMessage()
+                        },
+                    )
+                }
+            } catch (e: NetworkException) {
+                _state.update { it.copy(sending = false, error = "上传失败：${e.message}") }
+            } catch (e: Exception) {
+                _state.update { it.copy(sending = false, error = e.message ?: "上传失败") }
+            }
+        }
+    }
+
+    /** 由 RootScreen 注入：真正发 typing 的函数。 */
+    var onTyping: ((String) -> Unit)? = null
+
+    /** 发消息。 */
+    fun send() {
+        val text = _state.value.input.trim()
+        if (text.isEmpty() || _state.value.sending) return
+
+        // 乐观插入：本地先生成一条「发送中」的消息，界面立刻显示
+        val tempId = "local-${System.currentTimeMillis()}"
+        val maxSeq = _state.value.messages.maxOfOrNull { it.seq } ?: 0L
+        val optimistic = ChatMessageView(
+            id = tempId,
+            conversationId = conversationId,
+            seq = maxSeq + 1,
+            senderId = me.id,
+            kind = "text",
+            text = text,
+            imageUrl = null,
+            segments = emptyList(),
+            createdAt = System.currentTimeMillis(),
+        )
+
+        _state.update {
+            it.copy(
+                input = "",
+                sending = true,
+                messages = it.messages + optimistic,
+            )
+        }
+
+        viewModelScope.launch {
+            try {
+                val response = api.sendText(conversationId, text)
+                val real = response.obj("message")?.toMessage()
+
+                _state.update { current ->
+                    // 这里要小心一个竞态：服务端会同时做两件事
+                    //
+                    //   A. 通过 WebSocket 广播 message.created（包括发给我自己）
+                    //   B. 通过这个 HTTP 请求返回 {"message": {...}}
+                    //
+                    // A 和 B 走两条独立的 TCP 连接，**谁先到没有保证**。
+                    //
+                    // 如果 A 先到，列表里已经有真实消息了；如果再用 B 的结果
+                    // 去「替换」临时消息，就会出现两条 id 相同的消息。
+                    // LazyColumn 的 key 必须唯一，重复直接抛异常导致闪退。
+                    //
+                    // 所以这里分两步：先移除临时消息，再看真实消息在不在。
+                    if (real == null) {
+                        return@update current.copy(
+                            sending = false,
+                            messages = current.messages.filterNot { it.id == tempId },
+                        )
+                    }
+
+                    val withoutTemp = current.messages.filterNot { it.id == tempId }
+                    val alreadyThere = withoutTemp.any { it.id == real.id }
+
+                    current.copy(
+                        sending = false,
+                        messages = if (alreadyThere) withoutTemp else withoutTemp + real,
+                    )
+                }
+
+                if (real != null) reportReadIfNeeded(listOf(real))
+            } catch (e: Exception) {
+                // 发送失败：把内容放回输入框，并移除临时消息
+                _state.update { current ->
+                    current.copy(
+                        sending = false,
+                        input = text,
+                        messages = current.messages.filterNot { it.id == tempId },
+                        error = when (e) {
+                            is ApiException -> if (e.isAuthError) {
+                                onAuthFailed()
+                                "登录已过期"
+                            } else e.displayMessage()
+                            is NetworkException -> "发送失败：${e.message}"
+                            else -> e.message ?: "发送失败"
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    /** 上滑加载更早的消息。A3 暂不实现，留接口。 */
+    fun loadMore() {
+        // 现在的接口是 after_seq 增量拉，往前翻需要 before_seq。
+        // 服务端还没有这个参数，等 A6 之后再补。
+    }
+
+    // ------------------------------------------------------------------
+
+    private fun onIncomingMessage(message: ChatMessageView) {
+        _state.update { current ->
+            // 按 id 去重：自己发的消息，服务端推送会和本地乐观插入重复
+            if (current.messages.any { it.id == message.id }) return@update current
+            current.copy(messages = current.messages + message)
+        }
+        reportReadIfNeeded(listOf(message))
+        // 收到新消息时清掉「正在输入」
+        _state.update { it.copy(typingLabel = null) }
+    }
+
+    /** 把「已读到哪」上报给服务端。只在前进时才发。 */
+    private fun reportReadIfNeeded(messages: List<ChatMessageView>) {
+        val maxSeq = messages.maxOfOrNull { it.seq } ?: return
+        if (maxSeq <= lastReportedRead) return
+        lastReportedRead = maxSeq
+
+        viewModelScope.launch {
+            runCatching { api.markRead(conversationId, maxSeq) }
+        }
+    }
+
+    /** 显示「对方正在输入」，3 秒后自动消失。 */
+    private fun showTyping() {
+        _state.update { it.copy(typingLabel = "对方正在输入…") }
+        typingClearJob?.cancel()
+        typingClearJob = viewModelScope.launch {
+            delay(3000)
+            _state.update { it.copy(typingLabel = null) }
+        }
+    }
+
+    /** 界面离开时调，让「正在输入」提示不要残留。 */
+    fun onLeave() {
+        typingClearJob?.cancel()
+    }
+
+    /** 用户看完错误提示后清掉它。 */
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+    }
+}
+
+/** 让编译器知道 [int] / [long] 这些扩展被用到（避免 unused import 警告）。 */
+private val unusedHelpers = listOf({ _: JsonObject -> Unit })

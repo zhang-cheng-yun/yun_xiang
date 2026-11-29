@@ -1,0 +1,24 @@
+[package]
+name = "chatsrv"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "二进制入口 = 组合根。"
+
+[dependencies]
+chat-common = { workspace = true }
+chat-domain = { workspace = true }
+chat-capability = { workspace = true }
+chat-application = { workspace = true }
+chat-adapter-http = { workspace = true }
+chat-store-sqlite = { workspace = true }
+tokio = { workspace = true }
+axum = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+ulid = { workspace = true }
+
+[[bin]]
+name = "chatsrv"
+path = "src/main.rs"

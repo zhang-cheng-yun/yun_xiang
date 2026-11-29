@@ -1,0 +1,43 @@
+[
+  {
+    "after_seq": 0,
+    "limit": 0,
+    "ok": true,
+    "result_after_seq": 0,
+    "result_limit": 50
+  },
+  {
+    "after_seq": 0,
+    "limit": -5,
+    "ok": true,
+    "result_after_seq": 0,
+    "result_limit": 50
+  },
+  {
+    "after_seq": 0,
+    "limit": 10,
+    "ok": true,
+    "result_after_seq": 0,
+    "result_limit": 10
+  },
+  {
+    "after_seq": 0,
+    "limit": 1000,
+    "ok": true,
+    "result_after_seq": 0,
+    "result_limit": 100
+  },
+  {
+    "after_seq": 7,
+    "limit": 10,
+    "ok": true,
+    "result_after_seq": 7,
+    "result_limit": 10
+  },
+  {
+    "after_seq": -1,
+    "limit": 10,
+    "ok": false,
+    "code": "msg.invalid_segments"
+  }
+]

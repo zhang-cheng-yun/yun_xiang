@@ -1,0 +1,27 @@
+[
+  {
+    "input": 0,
+    "ok": true,
+    "result": 0
+  },
+  {
+    "input": 1,
+    "ok": true,
+    "result": 1
+  },
+  {
+    "input": 42,
+    "ok": true,
+    "result": 42
+  },
+  {
+    "input": -1,
+    "ok": false,
+    "code": "presence.invalid_seq"
+  },
+  {
+    "input": -100,
+    "ok": false,
+    "code": "presence.invalid_seq"
+  }
+]

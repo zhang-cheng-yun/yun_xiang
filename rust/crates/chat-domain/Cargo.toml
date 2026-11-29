@@ -1,0 +1,27 @@
+[package]
+name = "chat-domain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "纯业务规则。不碰存储和网络。"
+
+[dependencies]
+chat-common = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# 纯计算依赖，不涉及 IO。这样 chat-domain 依然碰不到文件、网络、数据库。
+regex = "1"
+# 密码哈希。版本和 Python 的 argon2-cffi 对齐（都是 argon2id v19）
+argon2 = { version = "0.5", features = ["std"] }
+# HTML 净化。底层是 html5ever，和 Python 的 bleach（html5lib）都遵循
+# WHATWG 解析规范，但序列化风格不同。
+ammonia = "4"
+# token 随机数用操作系统的 CSPRNG
+getrandom = "0.3"
+base64 = "0.22"
+hex = "0.4"
+sha2 = "0.10"
+
+[dev-dependencies]
+serde_json = { workspace = true }

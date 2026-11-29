@@ -1,0 +1,17 @@
+[package]
+name = "chat-application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "用例编排。依赖领域层和能力接口。"
+
+[dependencies]
+chat-common = { workspace = true }
+chat-domain = { workspace = true }
+chat-capability = { workspace = true }
+async-trait = "0.1"
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }

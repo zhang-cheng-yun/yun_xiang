@@ -1,0 +1,122 @@
+[
+  {
+    "input": "<p>hello</p>",
+    "expected": "hello"
+  },
+  {
+    "input": "hello",
+    "expected": "hello"
+  },
+  {
+    "input": "",
+    "expected": ""
+  },
+  {
+    "input": "   ",
+    "expected": ""
+  },
+  {
+    "input": "<div>a</div><div>b</div>",
+    "expected": "a\nb"
+  },
+  {
+    "input": "<p>a</p><p>b</p>",
+    "expected": "a\nb"
+  },
+  {
+    "input": "<h1>title</h1><p>body</p>",
+    "expected": "title\nbody"
+  },
+  {
+    "input": "<h3>今天的任务</h3>",
+    "expected": "今天的任务"
+  },
+  {
+    "input": "<ul><li>one</li><li>two</li></ul>",
+    "expected": "one\ntwo"
+  },
+  {
+    "input": "<ol><li>第一</li><li>第二</li></ol>",
+    "expected": "第一\n第二"
+  },
+  {
+    "input": "<table><tr><td>a</td><td>b</td></tr></table>",
+    "expected": "a b"
+  },
+  {
+    "input": "<table><thead><tr><th>项目</th><th>完成</th></tr></thead><tbody><tr><td>需求</td><td>8</td></tr></tbody></table>",
+    "expected": "项目 完成 \n需求 8"
+  },
+  {
+    "input": "a<br>b",
+    "expected": "a\nb"
+  },
+  {
+    "input": "a<br/>b",
+    "expected": "a\nb"
+  },
+  {
+    "input": "a<br />b",
+    "expected": "a\nb"
+  },
+  {
+    "input": "<div><p><strong>bold</strong> text</p></div>",
+    "expected": "bold text"
+  },
+  {
+    "input": "<div class='card'><h3>标题</h3><pf-checklist action='t'><div data-pf-id='t1'>修复登录</div><div data-pf-id='t2'>写周报</div></pf-checklist></div>",
+    "expected": "标题\n修复登录\n写周报"
+  },
+  {
+    "input": "<pf-tabs><pf-tab label='A'><p>页签一</p></pf-tab><pf-tab label='B'><p>页签二</p></pf-tab></pf-tabs>",
+    "expected": "页签一\n页签二"
+  },
+  {
+    "input": "<pf-progress value='3' max='5' label='3 / 5'></pf-progress>",
+    "expected": ""
+  },
+  {
+    "input": "<pf-chart kind='bar'><li data-label='周一' data-value='42'></li></pf-chart>",
+    "expected": ""
+  },
+  {
+    "input": "<pf-image data-src='/files/x.png' alt='图'></pf-image>",
+    "expected": ""
+  },
+  {
+    "input": "a   b",
+    "expected": "a b"
+  },
+  {
+    "input": "a\t\tb",
+    "expected": "a b"
+  },
+  {
+    "input": "a\n\n\nb",
+    "expected": "a\nb"
+  },
+  {
+    "input": "<div>a</div>\n\n<div>b</div>",
+    "expected": "a\nb"
+  },
+  {
+    "input": "<div title='a > b'>text</div>",
+    "expected": "b'>text"
+  },
+  {
+    "input": "<div></div>",
+    "expected": ""
+  },
+  {
+    "input": "<pf-checklist action='t'><div data-pf-id='t1'></div></pf-checklist>",
+    "expected": ""
+  },
+  {
+    "input": "<DIV>A</DIV><P>B</P>",
+    "expected": "A\nB"
+  },
+  {
+    "input": "<TABLE><TR><TD>x</TD></TR></TABLE>",
+    "expected": "x"
+  }
+]

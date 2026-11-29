@@ -1,0 +1,40 @@
+//! 消息存取。
+
+use async_trait::async_trait;
+use chat_common::errors::Result;
+use chat_domain::messaging::Message;
+use chat_domain::shared::{ConversationId, MessageId};
+
+#[async_trait]
+pub trait MessageStore: Send + Sync {
+    /// 原子地取出下一个序号。
+    ///
+    /// 实现必须用 `BEGIN IMMEDIATE`（或等价手段）保证并发下不会撞号。
+    /// 读-加一-写之间如果有别的写入插进来，同一会话就会出现两个相同 seq。
+    async fn next_seq(&self, conversation_id: &ConversationId) -> Result<i64>;
+
+    /// 落库。`message.id` 重复时返回 `msg.duplicate_id`（断网重发场景）。
+    async fn append(&self, message: &Message) -> Result<()>;
+
+    async fn get(&self, message_id: &MessageId) -> Result<Option<Message>>;
+
+    /// 按 seq 升序返回。
+    ///
+    /// - `after_seq`：只返回 seq 严格大于它的消息（游标分页）
+    /// - `limit`：最多返回多少条
+    /// - `since_ts`：只返回 `created_at >= since_ts` 的消息。用于
+    ///   `history_visibility = after_join` 的会话——新成员看不到入群前的消息。
+    async fn list_history(
+        &self,
+        conversation_id: &ConversationId,
+        after_seq: i64,
+        limit: i64,
+        since_ts: Option<chat_domain::shared::Timestamp>,
+    ) -> Result<Vec<Message>>;
+
+    /// 会话里 seq 最大的那条消息。没有消息时返回 `None`。
+    async fn last_message(&self, conversation_id: &ConversationId) -> Result<Option<Message>>;
+
+    /// `seq` 之后有多少条消息。用来算未读数。
+    async fn count_after(&self, conversation_id: &ConversationId, seq: i64) -> Result<usize>;
+}

@@ -1,0 +1,144 @@
+[
+  {
+    "input": "abc",
+    "ok": true
+  },
+  {
+    "input": "test",
+    "ok": true
+  },
+  {
+    "input": "test_1",
+    "ok": true
+  },
+  {
+    "input": "test-1",
+    "ok": true
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": true
+  },
+  {
+    "input": "ab",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "a",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "_test",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "-test",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "test.dot",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "Test",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "中文名",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "test user",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "admin",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "administrator",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "system",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "root",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "chatsrv",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "everyone",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "here",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "Admin",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "test123",
+    "ok": true
+  },
+  {
+    "input": "123",
+    "ok": true
+  },
+  {
+    "input": "test\n",
+    "ok": true
+  },
+  {
+    "input": "test ",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": " test",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "test\t",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "admin\n",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  },
+  {
+    "input": "system\n",
+    "ok": false,
+    "code": "auth.invalid_handle"
+  }
+]

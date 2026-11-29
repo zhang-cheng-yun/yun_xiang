@@ -1,0 +1,9 @@
+//! 会话相关的用例。
+
+pub mod services;
+
+pub use services::{
+    ConversationDetail, ConversationSummary, CreateConversation, DissolveConversation,
+    GetConversation, InviteMember, KickMember, LeaveConversation, ListConversations, MemberView,
+    SetRole,
+};

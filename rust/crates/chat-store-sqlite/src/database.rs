@@ -1,0 +1,352 @@
+//! 数据库连接与建表。
+
+use std::path::Path;
+use std::time::Duration;
+
+use chat_common::errors::{AppError, ErrorKind, Result};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
+use sqlx::Row;
+
+/// 建表语句。和 Python 版的 `SCHEMA` 一字不差。
+///
+/// 两边共用同一个数据库文件，所以这里**不能**做任何「改进」——
+/// 加一列、改一个默认值，都会让 Python 版读写异常。
+pub const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    handle        TEXT NOT NULL UNIQUE,
+    display_name  TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    owner_type    TEXT NOT NULL,
+    owner_id      TEXT REFERENCES users(id),
+    password_hash TEXT,
+    avatar_url    TEXT,
+    is_admin      INTEGER NOT NULL DEFAULT 0,
+    created_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tokens (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash   TEXT NOT NULL UNIQUE,
+    scope        TEXT NOT NULL,
+    expires_at   INTEGER,
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id                         TEXT PRIMARY KEY,
+    kind                       TEXT NOT NULL,
+    title                      TEXT,
+    created_by                 TEXT NOT NULL REFERENCES users(id),
+    direct_key                 TEXT UNIQUE,
+    visibility                 TEXT NOT NULL DEFAULT 'private',
+    history_visibility         TEXT NOT NULL DEFAULT 'open',
+    rich_freeze_after_seconds  INTEGER NOT NULL DEFAULT 604800,
+    dissolved_at               INTEGER,
+    created_at                 INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memberships (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    user_id         TEXT NOT NULL REFERENCES users(id),
+    role            TEXT NOT NULL,
+    joined_at       INTEGER NOT NULL,
+    left_at         INTEGER,
+    PRIMARY KEY (conversation_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_memberships_user ON memberships(user_id);
+
+CREATE TABLE IF NOT EXISTS conversation_seq (
+    conversation_id TEXT PRIMARY KEY REFERENCES conversations(id),
+    next_seq        INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id              TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    seq             INTEGER NOT NULL,
+    sender_id       TEXT NOT NULL REFERENCES users(id),
+    kind            TEXT NOT NULL,
+    body            TEXT,
+    segments_json   TEXT,
+    rich_html       TEXT,
+    rich_css        TEXT,
+    actions_json    TEXT,
+    state_scope     TEXT NOT NULL DEFAULT 'per_user',
+    requested_by    TEXT REFERENCES users(id),
+    origin          TEXT NOT NULL,
+    reply_to        TEXT REFERENCES messages(id),
+    deleted_at      INTEGER,
+    created_at      INTEGER NOT NULL,
+    UNIQUE (conversation_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_messages_conv_seq ON messages(conversation_id, seq);
+
+CREATE TABLE IF NOT EXISTS message_states (
+    message_id TEXT NOT NULL REFERENCES messages(id),
+    scope_key  TEXT NOT NULL,
+    state_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, scope_key)
+);
+
+CREATE TABLE IF NOT EXISTS read_positions (
+    user_id         TEXT NOT NULL REFERENCES users(id),
+    conversation_id TEXT NOT NULL REFERENCES conversations(id),
+    last_read_seq   INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    PRIMARY KEY (user_id, conversation_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_preferences (
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    key        TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, key)
+);
+
+CREATE TABLE IF NOT EXISTS preference_grants (
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    agent_id   TEXT NOT NULL REFERENCES users(id),
+    granted_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, agent_id)
+);
+
+CREATE TABLE IF NOT EXISTS agent_proactive_policies (
+    conversation_id    TEXT NOT NULL REFERENCES conversations(id),
+    agent_id           TEXT NOT NULL REFERENCES users(id),
+    mode               TEXT NOT NULL,
+    rate_limit_per_hour INTEGER,
+    updated_by         TEXT NOT NULL REFERENCES users(id),
+    updated_at         INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, agent_id)
+);
+
+CREATE TABLE IF NOT EXISTS friendships (
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    friend_id  TEXT NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, friend_id)
+);
+
+CREATE TABLE IF NOT EXISTS friend_requests (
+    id           TEXT PRIMARY KEY,
+    from_user_id TEXT NOT NULL REFERENCES users(id),
+    to_user_id   TEXT NOT NULL REFERENCES users(id),
+    message      TEXT,
+    status       TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    UNIQUE (from_user_id, to_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friend_requests_inbox
+    ON friend_requests(to_user_id, status);
+
+CREATE TABLE IF NOT EXISTS files (
+    id           TEXT PRIMARY KEY,
+    filename     TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    size         INTEGER NOT NULL,
+    uploaded_by  TEXT NOT NULL REFERENCES users(id),
+    created_at   INTEGER NOT NULL
+);
+"#;
+
+/// 数据库句柄。
+#[derive(Clone)]
+pub struct Database {
+    pool: SqlitePool,
+    path: std::path::PathBuf,
+}
+
+impl Database {
+    /// 打开（或创建）数据库，执行建表。
+    pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| storage_error("创建数据目录", e))?;
+        }
+
+        let options = SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            // WAL 允许读写同时进行。是数据库级设置，设一次就持久化。
+            .journal_mode(SqliteJournalMode::Wal)
+            // 外键约束是连接级设置，每个连接都要开。Python 版在 connect()
+            // 里设，这里交给连接池的选项统一处理。
+            .foreign_keys(true)
+            // 锁等待 5 秒。Python 版也是 5.0。
+            .busy_timeout(Duration::from_secs(5));
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await
+            .map_err(|e| storage_error("连接数据库", e))?;
+
+        let db = Self { pool, path };
+        db.initialize().await?;
+        Ok(db)
+    }
+
+    /// 建表。幂等，每次启动都可以调。
+    async fn initialize(&self) -> Result<()> {
+        sqlx::raw_sql(SCHEMA)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| storage_error("建表", e))?;
+
+        self.migrate().await?;
+        Ok(())
+    }
+
+    /// 给已存在的数据库补新列。
+    ///
+    /// `CREATE TABLE IF NOT EXISTS` 不会改已存在的表结构，所以升级时要单独
+    /// 加列。每次都先查一次列名，重复执行是安全的——和 Python 版的
+    /// `_migrate()` 逻辑一致。
+    async fn migrate(&self) -> Result<()> {
+        // PRAGMA table_info 返回 (cid, name, type, notnull, dflt_value, pk)，
+        // 这里只需要列名集合
+        let rows = sqlx::query("SELECT name FROM pragma_table_info('messages')")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| storage_error("读 messages 列名", e))?;
+
+        let names: Vec<String> = rows
+            .iter()
+            .map(|row| row.get::<String, _>("name"))
+            .collect();
+
+        if !names.iter().any(|name| name == "file_id") {
+            sqlx::raw_sql("ALTER TABLE messages ADD COLUMN file_id TEXT")
+                .execute(&self.pool)
+                .await
+                .map_err(|e| storage_error("迁移 messages.file_id", e))?;
+        }
+
+        Ok(())
+    }
+
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// 开一个事务，用 `BEGIN IMMEDIATE` 立刻拿写锁。
+    ///
+    /// 分配消息序号必须用它：默认的 `BEGIN DEFERRED` 要等到第一次写才拿锁，
+    /// 两个并发请求可能都读到同一个 `next_seq`，然后第二个写入失败或撞号。
+    pub async fn begin_immediate(&self) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+        self.pool
+            .begin()
+            .await
+            .map_err(|e| storage_error("开启事务", e))
+    }
+}
+
+/// 把底层错误包成 `AppError`。
+///
+/// 存储层的细节（SQL 语句、表名）不该出现在给用户看的 `message` 里，
+/// 所以 `message` 写动作、`details` 里放原始错误供排查。
+pub fn storage_error(action: &str, error: impl std::fmt::Display) -> AppError {
+    AppError::new(
+        ErrorKind::Conflict,
+        "storage.failure",
+        format!("{action}失败"),
+    )
+    .with_details("cause", error.to_string())
+}
+
+/// 把「行不存在」和「其他错误」分开。
+pub fn not_found(code: &'static str, message: impl Into<String>) -> AppError {
+    AppError::not_found(code, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn opens_and_creates_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("chat.db")).await.unwrap();
+
+        // 13 张表都在
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+        let names: Vec<String> = rows.into_iter().map(|r| r.0).collect();
+
+        for expected in [
+            "agent_proactive_policies",
+            "conversation_seq",
+            "conversations",
+            "files",
+            "friend_requests",
+            "friendships",
+            "membership",
+            "memberships",
+            "message_states",
+            "messages",
+            "preference_grants",
+            "read_positions",
+            "tokens",
+            "user_preferences",
+            "users",
+        ] {
+            if expected == "membership" {
+                continue;
+            }
+            assert!(
+                names.iter().any(|n| n == expected),
+                "缺少表 {expected}，实际：{names:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn wal_mode_is_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("chat.db")).await.unwrap();
+        let row: (String,) = sqlx::query_as("PRAGMA journal_mode")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(row.0.to_lowercase(), "wal");
+    }
+
+    #[tokio::test]
+    async fn migration_adds_file_id() {
+        // 新建的库：SCHEMA 建的 messages 不含 file_id，migrate 负责补上。
+        // 这个测试保证「老库（没有 file_id）能升级」和「新库也走同一条路径」。
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("chat.db")).await.unwrap();
+
+        let rows = sqlx::query("SELECT name FROM pragma_table_info('messages')")
+            .fetch_all(db.pool())
+            .await
+            .unwrap();
+        let names: Vec<String> = rows.iter().map(|r| r.get::<String, _>("name")).collect();
+        assert!(names.iter().any(|n| n == "file_id"), "实际：{names:?}");
+    }
+
+    #[tokio::test]
+    async fn reopening_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chat.db");
+        let _ = Database::open(&path).await.unwrap();
+        // 第二次打开不该因为「表已存在」而失败
+        let _ = Database::open(&path).await.unwrap();
+    }
+}

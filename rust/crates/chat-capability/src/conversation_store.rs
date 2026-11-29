@@ -1,0 +1,63 @@
+//! 会话与成员关系存取。
+
+use async_trait::async_trait;
+use chat_common::errors::Result;
+use chat_domain::conversation::{Conversation, MemberRole, Membership};
+use chat_domain::shared::{ConversationId, Timestamp, UserId};
+
+#[async_trait]
+pub trait ConversationStore: Send + Sync {
+    async fn get(&self, conversation_id: &ConversationId) -> Result<Option<Conversation>>;
+
+    /// 按私聊唯一键查。用于「点开私聊时先看有没有现成的」。
+    async fn get_by_direct_key(&self, direct_key: &str) -> Result<Option<Conversation>>;
+
+    /// 创建会话和群主成员关系。两步必须在同一个事务里——否则会出现
+    /// 「会话存在但没有任何成员」的孤儿记录，谁也访问不了它。
+    async fn create(&self, conversation: &Conversation, owner: &Membership) -> Result<()>;
+
+    /// 这个用户参与的所有会话，包括已退出的（`left_at` 非空）。
+    async fn list_for_user(&self, user_id: &UserId) -> Result<Vec<Conversation>>;
+
+    async fn get_membership(
+        &self,
+        conversation_id: &ConversationId,
+        user_id: &UserId,
+    ) -> Result<Option<Membership>>;
+
+    /// 会话成员。
+    ///
+    /// `active_only` 默认是 `true`：只返回没退出的人。这是**推送和展示**
+    /// 需要的集合。
+    ///
+    /// 传 `false` 时会带上已退出的成员，用于「会话详情」——那里要显示
+    /// 「谁曾经在这个群里」。
+    async fn list_members(
+        &self,
+        conversation_id: &ConversationId,
+        active_only: bool,
+    ) -> Result<Vec<Membership>>;
+
+    /// 加人。已存在且已退出时，应恢复为活跃而不是报错。
+    async fn add_member(&self, membership: &Membership) -> Result<()>;
+
+    /// 标记离开。不删除记录，因为需要保留只读权限和历史。
+    async fn mark_left(
+        &self,
+        conversation_id: &ConversationId,
+        user_id: &UserId,
+        at: Timestamp,
+    ) -> Result<()>;
+
+    async fn update_role(
+        &self,
+        conversation_id: &ConversationId,
+        user_id: &UserId,
+        role: MemberRole,
+    ) -> Result<()>;
+
+    async fn dissolve(&self, conversation_id: &ConversationId, at: Timestamp) -> Result<()>;
+
+    /// 整条更新会话设置。
+    async fn update(&self, conversation: &Conversation) -> Result<()>;
+}

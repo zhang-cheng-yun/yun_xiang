@@ -1,0 +1,87 @@
+# ---------------------------------------------------------------------------
+# 换行符策略
+# ---------------------------------------------------------------------------
+#
+# ## 为什么需要这个文件
+#
+# Windows 用 CRLF（\r\n）换行，Linux/macOS 用 LF（\n）。
+# 如果不统一，同一个文件在不同系统上 checkout 出来字节不同，git 会认为
+# 「整个文件都改了」，一次 diff 几千行，完全看不出真实改动。
+#
+# 更糟的是：如果 CRLF 的文件被提交，然后树莓派上 checkout，
+# shell 脚本会报 `bad interpreter: /bin/bash^M`，因为 `^M` 是 CRLF 的 \r。
+#
+# ## 策略
+#
+#   text=auto      让 git 自己判断哪些是文本文件
+#   eol=lf         仓库里统一存 LF
+#
+# 这样：
+#   - 仓库里永远是 LF（跨平台一致）
+#   - 检出到 Windows 时，git 按 core.autocrlf 决定是否转成 CRLF
+#   - 检出到 Linux 时一定是 LF，脚本能跑
+
+* text=auto eol=lf
+
+# 明确指定这些必须是 LF（否则在 Linux 上跑不了）
+*.sh      text eol=lf
+*.ps1     text eol=crlf
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+
+# 明确指定这些是二进制，不做任何换行处理
+# 加错会让文件损坏（git 会把 \r\n 当文本转换，破坏二进制内容）
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.gif     binary
+*.webp    binary
+*.ico     binary
+*.pdf     binary
+*.zip     binary
+*.tar     binary
+*.gz      binary
+*.apk     binary
+*.jks     binary
+*.exe     binary
+*.so      binary
+*.dylib   binary
+*.db      binary
+*.pcap    binary
+
+# ---------------------------------------------------------------------------
+# 语言相关
+# ---------------------------------------------------------------------------
+
+# Rust 和 Markdown：LF。Cargo 和 rustfmt 都期望 LF。
+*.rs      text eol=lf
+*.toml    text eol=lf
+*.md      text eol=lf
+
+# Python：LF。Python 在 Windows 上也能处理 LF，
+# 但 `#!` 开头的脚本在其他系统上需要 LF。
+*.py      text eol=lf
+
+# Web：LF。ESLint 和 Prettier 默认要求 LF。
+*.js      text eol=lf
+*.mjs     text eol=lf
+*.ts      text eol=lf
+*.css     text eol=lf
+*.html    text eol=lf
+*.json    text eol=lf
+
+# SQL：LF
+*.sql     text eol=lf
+
+# YAML：LF
+*.yml     text eol=lf
+*.yaml    text eol=lf
+
+# ---------------------------------------------------------------------------
+# 统计
+# ---------------------------------------------------------------------------
+#
+# `git diff --stat` 和 GitHub 会把这两个文件当二进制，
+# 不统计它们的行数。Cargo.lock 是自动生成的，行数没意义。
+Cargo.lock  -diff
+*.lock      -diff

@@ -1,0 +1,217 @@
+[
+  {
+    "input": ".card { padding: 12px; color: #fff; }",
+    "ok": true,
+    "output": ".card { padding: 12px; color: #fff; }"
+  },
+  {
+    "input": ".card{color:red}",
+    "ok": true,
+    "output": ".card { color: red; }"
+  },
+  {
+    "input": ".a { color: red; }",
+    "ok": true,
+    "output": ".a { color: red; }"
+  },
+  {
+    "input": "a{color:red;background:blue}",
+    "ok": true,
+    "output": "a { color: red; background: blue; }"
+  },
+  {
+    "input": ".a { color: red; } .b { color: blue; }",
+    "ok": true,
+    "output": ".a { color: red; }\n.b { color: blue; }"
+  },
+  {
+    "input": ".a{color:red}\n.b{color:blue}",
+    "ok": true,
+    "output": ".a { color: red; }\n.b { color: blue; }"
+  },
+  {
+    "input": "div > p { color: red; }",
+    "ok": true,
+    "output": "div > p { color: red; }"
+  },
+  {
+    "input": ".a.b .c:hover { color: red; }",
+    "ok": true,
+    "output": ".a.b .c:hover { color: red; }"
+  },
+  {
+    "input": "input[type='text'] { color: red; }",
+    "ok": true,
+    "output": "input[type=\"text\"] { color: red; }"
+  },
+  {
+    "input": "* { box-sizing: border-box; }",
+    "ok": true,
+    "output": "* { box-sizing: border-box; }"
+  },
+  {
+    "input": ".a { color: red; /* 注释 */ }",
+    "ok": true,
+    "output": ".a { color: red; }"
+  },
+  {
+    "input": "/* 前面 */ .a { color: red; }",
+    "ok": true,
+    "output": ".a { color: red; }"
+  },
+  {
+    "input": "@import url('http://evil.com/x.css'); .a{color:red}",
+    "ok": true,
+    "output": ".a { color: red; }"
+  },
+  {
+    "input": "@media (max-width: 600px) { .a { color: red; } }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": "@font-face { font-family: x; src: url(x.woff); }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": "@keyframes spin { from { rotate: 0deg; } to { rotate: 360deg; } }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { background: url(http://evil.com/x.png); }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { background: url(data:image/png;base64,AAA); }",
+    "ok": true,
+    "output": ".a { background: url(data:image/png;base64,AAA); }"
+  },
+  {
+    "input": ".a { position: fixed; top: 0; }",
+    "ok": true,
+    "output": ".a { top: 0; }"
+  },
+  {
+    "input": ".a { position: sticky; top: 0; }",
+    "ok": true,
+    "output": ".a { top: 0; }"
+  },
+  {
+    "input": ".a { z-index: 5; }",
+    "ok": true,
+    "output": ".a { z-index: 5; }"
+  },
+  {
+    "input": ".a { z-index: 11; }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { z-index: -1; }",
+    "ok": true,
+    "output": ".a { z-index: -1; }"
+  },
+  {
+    "input": ".a { animation-iteration-count: infinite; }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { behavior: url(x.htc); }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { -moz-binding: url(x.xml); }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { --pf-bg: #111; color: var(--pf-fg, #eee); }",
+    "ok": true,
+    "output": ".a { --pf-bg: #111; color: var(--pf-fg, #eee); }"
+  },
+  {
+    "input": ".a { margin: 0   auto; }",
+    "ok": true,
+    "output": ".a { margin: 0   auto; }"
+  },
+  {
+    "input": ".a { color: RED; }",
+    "ok": true,
+    "output": ".a { color: RED; }"
+  },
+  {
+    "input": ".a { color: #FFF; }",
+    "ok": true,
+    "output": ".a { color: #FFF; }"
+  },
+  {
+    "input": ".a { opacity: .5; }",
+    "ok": true,
+    "output": ".a { opacity: .5; }"
+  },
+  {
+    "input": ".a { width: calc(100% - 10px); }",
+    "ok": true,
+    "output": ".a { width: calc(100% - 10px); }"
+  },
+  {
+    "input": "",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": "   ",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a {}",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { color: }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { : red; }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": "{ color: red; }",
+    "ok": true,
+    "output": ""
+  },
+  {
+    "input": ".a { color: red",
+    "ok": true,
+    "output": ".a { color: red; }"
+  },
+  {
+    "input": ".a { color: red !important; }",
+    "ok": true,
+    "output": ".a { color: red; }"
+  },
+  {
+    "input": ".a { font: 14px/1.5 'Helvetica', sans-serif; }",
+    "ok": true,
+    "output": ".a { font: 14px/1.5 \"Helvetica\", sans-serif; }"
+  },
+  {
+    "input": ".a { grid-template-columns: 1fr 2fr; }",
+    "ok": true,
+    "output": ".a { grid-template-columns: 1fr 2fr; }"
+  }
+]

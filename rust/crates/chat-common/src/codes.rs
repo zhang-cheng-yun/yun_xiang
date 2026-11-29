@@ -1,0 +1,104 @@
+//! 稳定的错误码。
+//!
+//! 这些字符串是**协议的一部分**：接入层用它们映射 HTTP 状态码，AI 用它们
+//! 做分支判断。改动任何一个都算破坏性变更，Python 版和 Rust 版必须一致。
+//!
+//! 对照表见 `docs/api.md` 的「错误码总表」。
+
+/// 认证。
+pub mod auth {
+    pub const TOKEN_MISSING: &str = "auth.token_missing";
+    pub const TOKEN_INVALID: &str = "auth.token_invalid";
+    pub const TOKEN_EXPIRED: &str = "auth.token_expired";
+    pub const CREDENTIALS_INVALID: &str = "auth.credentials_invalid";
+    pub const HANDLE_TAKEN: &str = "auth.handle_taken";
+    pub const INVALID_HANDLE: &str = "auth.invalid_handle";
+    pub const INVALID_PASSWORD: &str = "auth.invalid_password";
+    pub const INVALID_DISPLAY_NAME: &str = "auth.invalid_display_name";
+    pub const NOTHING_TO_UPDATE: &str = "auth.nothing_to_update";
+    pub const REGISTRATION_CLOSED: &str = "auth.registration_closed";
+}
+
+/// 会话权限。
+pub mod conv {
+    pub const NOT_MEMBER: &str = "conv.not_member";
+    pub const NOT_ADMIN: &str = "conv.not_admin";
+    pub const NOT_OWNER: &str = "conv.not_owner";
+    pub const CANNOT_SEND: &str = "conv.cannot_send";
+    pub const CANNOT_KICK: &str = "conv.cannot_kick";
+    pub const CANNOT_DISSOLVE: &str = "conv.cannot_dissolve";
+    pub const CANNOT_INVITE: &str = "conv.cannot_invite";
+    pub const AGENT_CANNOT_OWN: &str = "conv.agent_cannot_own";
+    pub const AGENT_ACTION_DENIED: &str = "conv.agent_action_denied";
+    pub const INVALID_DIRECT: &str = "conv.invalid_direct";
+    pub const INVALID_GROUP: &str = "conv.invalid_group";
+    pub const ALREADY_MEMBER: &str = "conv.already_member";
+    pub const OWNER_MUST_TRANSFER: &str = "conv.owner_must_transfer";
+    pub const GROUP_FULL: &str = "conv.group_full";
+    pub const INVALID_ROLE: &str = "conv.invalid_role";
+    pub const DISSOLVED: &str = "conv.dissolved";
+    pub const NOT_FOUND: &str = "conv.not_found";
+}
+
+/// 消息与富消息。
+pub mod msg {
+    pub const INVALID_SEGMENTS: &str = "msg.invalid_segments";
+    pub const TOO_LARGE: &str = "msg.too_large";
+    pub const DUPLICATE_ID: &str = "msg.duplicate_id";
+    pub const NOT_FOUND: &str = "msg.not_found";
+    pub const INVALID_IMAGE: &str = "msg.invalid_image";
+    pub const IMAGE_NOT_FOUND: &str = "msg.image_not_found";
+}
+
+/// 富消息。
+pub mod rich {
+    pub const INVALID: &str = "rich.invalid";
+    pub const INVALID_ACTION: &str = "rich.invalid_action";
+    pub const FROZEN: &str = "rich.frozen";
+}
+
+/// 偏好。
+pub mod pref {
+    pub const INVALID_KEY: &str = "pref.invalid_key";
+    pub const INVALID_VALUE: &str = "pref.invalid_value";
+    pub const NOT_GRANTED: &str = "pref.not_granted";
+    pub const GRANT_TARGET_NOT_AGENT: &str = "pref.grant_target_not_agent";
+    pub const GRANT_NOT_FOUND: &str = "pref.grant_not_found";
+}
+
+/// 用户。
+pub mod user {
+    pub const NOT_FOUND: &str = "user.not_found";
+    pub const HANDLE_NEEDS_AT: &str = "user.handle_needs_at";
+}
+
+/// agent。
+pub mod agent {
+    pub const QUOTA_EXCEEDED: &str = "agent.quota_exceeded";
+}
+
+/// 在线状态。
+pub mod presence {
+    pub const INVALID_SEQ: &str = "presence.invalid_seq";
+}
+
+/// 好友。
+pub mod friend {
+    pub const CANNOT_SELF: &str = "friend.cannot_self";
+    pub const ALREADY_FRIENDS: &str = "friend.already_friends";
+    pub const NOT_FRIENDS: &str = "friend.not_friends";
+    pub const REQUEST_EXISTS: &str = "friend.request_exists";
+    pub const REQUEST_NOT_FOUND: &str = "friend.request_not_found";
+    pub const REQUEST_NOT_PENDING: &str = "friend.request_not_pending";
+    pub const NOT_RECIPIENT: &str = "friend.not_recipient";
+    pub const NOT_SENDER: &str = "friend.not_sender";
+    pub const REQUIRED: &str = "friend.required";
+    pub const MESSAGE_TOO_LONG: &str = "friend.message_too_long";
+}
+
+/// 文件。
+pub mod file {
+    pub const NOT_FOUND: &str = "file.not_found";
+    pub const TOO_LARGE: &str = "file.too_large";
+    pub const UNSUPPORTED_IMAGE: &str = "file.unsupported_image";
+}

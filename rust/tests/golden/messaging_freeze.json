@@ -1,0 +1,38 @@
+[
+  {
+    "created_at": 1000000,
+    "freeze_seconds": 7,
+    "now": 1007000,
+    "expected": false
+  },
+  {
+    "created_at": 1000000,
+    "freeze_seconds": 7,
+    "now": 1007001,
+    "expected": true
+  },
+  {
+    "created_at": 1000000,
+    "freeze_seconds": 7,
+    "now": 1000000,
+    "expected": false
+  },
+  {
+    "created_at": 1000000,
+    "freeze_seconds": 7,
+    "now": 999000,
+    "expected": false
+  },
+  {
+    "created_at": 0,
+    "freeze_seconds": 0,
+    "now": 0,
+    "expected": false
+  },
+  {
+    "created_at": 0,
+    "freeze_seconds": 0,
+    "now": 1,
+    "expected": true
+  }
+]

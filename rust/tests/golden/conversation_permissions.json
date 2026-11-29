@@ -1,0 +1,346 @@
+[
+  {
+    "actor_label": "none",
+    "target_label": "member",
+    "actor": null,
+    "target": {
+      "user_id": "u2",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": false,
+    "can_send": false,
+    "can_invite": false,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "owner",
+    "target_label": "member",
+    "actor": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": true,
+    "can_set_role": true,
+    "can_configure_agent": true,
+    "can_dissolve": true
+  },
+  {
+    "actor_label": "owner",
+    "target_label": "admin",
+    "actor": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "admin",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": true,
+    "can_set_role": true,
+    "can_configure_agent": true,
+    "can_dissolve": true
+  },
+  {
+    "actor_label": "owner",
+    "target_label": "owner_self",
+    "actor": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": true
+    },
+    "target": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": true,
+    "can_dissolve": true
+  },
+  {
+    "actor_label": "admin",
+    "target_label": "member",
+    "actor": {
+      "user_id": "u1",
+      "role": "admin",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": true,
+    "can_set_role": false,
+    "can_configure_agent": true,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "admin",
+    "target_label": "admin",
+    "actor": {
+      "user_id": "u1",
+      "role": "admin",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "admin",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "admin",
+    "target_label": "owner",
+    "actor": {
+      "user_id": "u1",
+      "role": "admin",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "owner",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": true,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "member",
+    "target_label": "member",
+    "actor": {
+      "user_id": "u1",
+      "role": "member",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "owner_left",
+    "target_label": "member",
+    "actor": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": false
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": false,
+    "can_invite": false,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "owner",
+    "target_label": "member_left",
+    "actor": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "member",
+      "active": false
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": true
+  },
+  {
+    "actor_label": "owner_dissolved",
+    "target_label": "member",
+    "actor": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": true
+    },
+    "target": {
+      "user_id": "u2",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": true,
+    "can_read": true,
+    "can_send": false,
+    "can_invite": false,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "member",
+    "target_label": "none",
+    "actor": {
+      "user_id": "u1",
+      "role": "member",
+      "active": true
+    },
+    "target": null,
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "owner",
+    "target_label": "agent_admin",
+    "actor": {
+      "user_id": "u1",
+      "role": "owner",
+      "active": true
+    },
+    "target": {
+      "user_id": "a1",
+      "role": "admin",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": true,
+    "can_set_role": true,
+    "can_configure_agent": true,
+    "can_dissolve": true
+  },
+  {
+    "actor_label": "admin",
+    "target_label": "agent_admin",
+    "actor": {
+      "user_id": "u1",
+      "role": "admin",
+      "active": true
+    },
+    "target": {
+      "user_id": "a1",
+      "role": "admin",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "admin",
+    "target_label": "agent_member",
+    "actor": {
+      "user_id": "u1",
+      "role": "admin",
+      "active": true
+    },
+    "target": {
+      "user_id": "a1",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": true,
+    "can_set_role": false,
+    "can_configure_agent": true,
+    "can_dissolve": false
+  },
+  {
+    "actor_label": "member",
+    "target_label": "agent_member",
+    "actor": {
+      "user_id": "u1",
+      "role": "member",
+      "active": true
+    },
+    "target": {
+      "user_id": "a1",
+      "role": "member",
+      "active": true
+    },
+    "dissolved": false,
+    "can_read": true,
+    "can_send": true,
+    "can_invite": true,
+    "can_kick": false,
+    "can_set_role": false,
+    "can_configure_agent": false,
+    "can_dissolve": false
+  }
+]

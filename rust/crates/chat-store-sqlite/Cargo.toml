@@ -1,0 +1,24 @@
+[package]
+name = "chat-store-sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "SQLite 实现（sqlx）。生产用。"
+
+[dependencies]
+chat-common = { workspace = true }
+chat-domain = { workspace = true }
+chat-capability = { workspace = true }
+async-trait = "0.1"
+tokio = { workspace = true }
+sqlx = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ulid = { workspace = true }
+sha2 = "0.10"
+hex = "0.4"
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

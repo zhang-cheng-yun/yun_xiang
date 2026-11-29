@@ -1,0 +1,517 @@
+//! 消息存取的 SQLite 实现。
+
+use async_trait::async_trait;
+use chat_capability::MessageStore;
+use chat_common::error_codes::msg;
+use chat_common::errors::{AppError, Result};
+use chat_domain::messaging::{Message, MessageKind, MessageSegment, StateScope};
+use chat_domain::shared::{ConversationId, MessageId, RichContent, Timestamp, UserId};
+use sqlx::{Row, SqlitePool};
+
+use crate::database::storage_error;
+
+pub struct SqliteMessageStore {
+    pool: SqlitePool,
+}
+
+impl SqliteMessageStore {
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+}
+
+fn parse_kind(raw: &str) -> MessageKind {
+    match raw {
+        "rich" => MessageKind::Rich,
+        "image" => MessageKind::Image,
+        _ => MessageKind::Text,
+    }
+}
+
+fn parse_scope(raw: &str) -> StateScope {
+    match raw {
+        "shared" => StateScope::Shared,
+        _ => StateScope::PerUser,
+    }
+}
+
+fn row_to_message(row: &sqlx::sqlite::SqliteRow) -> Result<Message> {
+    let segments: Vec<MessageSegment> = match row.get::<Option<String>, _>("segments_json") {
+        Some(raw) if !raw.is_empty() => serde_json::from_str(&raw).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+
+    let html: Option<String> = row.get("rich_html");
+    let css: Option<String> = row.get("rich_css");
+    let actions: Vec<chat_domain::shared::ActionSpec> =
+        match row.get::<Option<String>, _>("actions_json") {
+            Some(raw) if !raw.is_empty() => serde_json::from_str(&raw).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+
+    let rich = html.map(|html| RichContent {
+        html,
+        css: css.unwrap_or_default(),
+        actions,
+    });
+
+    Ok(Message {
+        id: MessageId::new(row.get::<String, _>("id")),
+        conversation_id: ConversationId::new(row.get::<String, _>("conversation_id")),
+        seq: row.get("seq"),
+        sender_id: UserId::new(row.get::<String, _>("sender_id")),
+        kind: parse_kind(&row.get::<String, _>("kind")),
+        body: row.get("body"),
+        segments,
+        rich,
+        file_id: row.get("file_id"),
+        state_scope: parse_scope(&row.get::<String, _>("state_scope")),
+        requested_by: row
+            .get::<Option<String>, _>("requested_by")
+            .map(UserId::new),
+        origin: row.get("origin"),
+        reply_to: row.get::<Option<String>, _>("reply_to").map(MessageId::new),
+        created_at: Timestamp(row.get::<i64, _>("created_at")),
+    })
+}
+
+#[async_trait]
+impl MessageStore for SqliteMessageStore {
+    async fn next_seq(&self, conversation_id: &ConversationId) -> Result<i64> {
+        // `BEGIN IMMEDIATE` 立刻拿写锁。默认的 `BEGIN DEFERRED` 要等到第一次
+        // 写才拿锁，两个并发请求可能都读到同一个 next_seq，然后第二个写入
+        // 因为 (conversation_id, seq) 唯一约束失败——表现是「偶发发消息失败」。
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| storage_error("开启序号事务", e))?;
+
+        // 立刻执行一次写，把 DEFERRED 升级成 IMMEDIATE。
+        // （sqlx 的 begin() 是 DEFERRED，没有直接的 begin_immediate。）
+        sqlx::query(
+            "INSERT OR IGNORE INTO conversation_seq (conversation_id, next_seq) VALUES (?, 1)",
+        )
+        .bind(conversation_id.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| storage_error("初始化序号", e))?;
+
+        let row: (i64,) =
+            sqlx::query_as("SELECT next_seq FROM conversation_seq WHERE conversation_id = ?")
+                .bind(conversation_id.as_str())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|e| storage_error("读序号", e))?;
+
+        let current = row.0;
+
+        sqlx::query("UPDATE conversation_seq SET next_seq = ? WHERE conversation_id = ?")
+            .bind(current + 1)
+            .bind(conversation_id.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| storage_error("推进序号", e))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| storage_error("提交序号事务", e))?;
+        Ok(current)
+    }
+
+    async fn append(&self, message: &Message) -> Result<()> {
+        let segments_json = if message.segments.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&message.segments).unwrap_or_default())
+        };
+        let (rich_html, rich_css) = match &message.rich {
+            Some(rich) => (Some(rich.html.clone()), Some(rich.css.clone())),
+            None => (None, None),
+        };
+        let actions_json = message
+            .rich
+            .as_ref()
+            .filter(|r| !r.actions.is_empty())
+            .map(|r| serde_json::to_string(&r.actions).unwrap_or_default());
+
+        let result = sqlx::query(
+            "INSERT INTO messages (
+                id, conversation_id, seq, sender_id, kind, body, segments_json,
+                rich_html, rich_css, actions_json, state_scope, requested_by,
+                origin, reply_to, deleted_at, created_at, file_id
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+        )
+        .bind(message.id.as_str())
+        .bind(message.conversation_id.as_str())
+        .bind(message.seq)
+        .bind(message.sender_id.as_str())
+        .bind(match message.kind {
+            MessageKind::Text => "text",
+            MessageKind::Rich => "rich",
+            MessageKind::Image => "image",
+        })
+        .bind(&message.body)
+        .bind(&segments_json)
+        .bind(&rich_html)
+        .bind(&rich_css)
+        .bind(&actions_json)
+        .bind(match message.state_scope {
+            StateScope::Shared => "shared",
+            StateScope::PerUser => "per_user",
+        })
+        .bind(message.requested_by.as_ref().map(|id| id.as_str()))
+        .bind(&message.origin)
+        .bind(message.reply_to.as_ref().map(|id| id.as_str()))
+        .bind(message.created_at.as_millis())
+        .bind(&message.file_id)
+        .execute(&self.pool)
+        .await;
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(e) if is_unique_violation(&e) => Err(AppError::conflict(
+                msg::DUPLICATE_ID,
+                "这条消息已经发过了（id 重复）",
+            )
+            .with_details("id", message.id.to_string())),
+            Err(e) => Err(storage_error("写入消息", e)),
+        }
+    }
+
+    async fn get(&self, message_id: &MessageId) -> Result<Option<Message>> {
+        let row = sqlx::query("SELECT * FROM messages WHERE id = ?")
+            .bind(message_id.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| storage_error("查消息", e))?;
+        match row {
+            Some(row) => Ok(Some(row_to_message(&row)?)),
+            None => Ok(None),
+        }
+    }
+
+    async fn list_history(
+        &self,
+        conversation_id: &ConversationId,
+        after_seq: i64,
+        limit: i64,
+        since_ts: Option<chat_domain::shared::Timestamp>,
+    ) -> Result<Vec<Message>> {
+        // since_ts 为 None 时用一个不可能达到的负数，避免写两条 SQL。
+        let since = since_ts.map(|t| t.as_millis()).unwrap_or(i64::MIN);
+
+        let rows = sqlx::query(
+            "SELECT * FROM messages
+             WHERE conversation_id = ? AND seq > ? AND created_at >= ?
+             ORDER BY seq ASC LIMIT ?",
+        )
+        .bind(conversation_id.as_str())
+        .bind(after_seq)
+        .bind(since)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| storage_error("读历史", e))?;
+
+        rows.iter().map(row_to_message).collect()
+    }
+
+    async fn last_message(&self, conversation_id: &ConversationId) -> Result<Option<Message>> {
+        let row = sqlx::query(
+            "SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1",
+        )
+        .bind(conversation_id.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| storage_error("读最后一条消息", e))?;
+        match row {
+            Some(row) => Ok(Some(row_to_message(&row)?)),
+            None => Ok(None),
+        }
+    }
+
+    async fn count_after(&self, conversation_id: &ConversationId, seq: i64) -> Result<usize> {
+        let row: (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND seq > ?")
+                .bind(conversation_id.as_str())
+                .bind(seq)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| storage_error("统计未读", e))?;
+        Ok(row.0 as usize)
+    }
+}
+
+fn is_unique_violation(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Database(db_err) => {
+            db_err
+                .code()
+                .map(|c| c == "2067" || c == "1555")
+                .unwrap_or(false)
+                || db_err.message().contains("UNIQUE constraint failed")
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conversation_store::SqliteConversationStore;
+    use crate::database::Database;
+    use crate::user_store::SqliteUserStore;
+    use chat_capability::{ConversationStore, UserStore};
+    use chat_domain::conversation::{
+        Conversation, ConversationKind, HistoryVisibility, MemberRole, Membership, Visibility,
+    };
+    use chat_domain::identity::{OwnerType, User, UserKind};
+
+    struct Ctx {
+        _dir: tempfile::TempDir,
+        store: SqliteMessageStore,
+        pool: SqlitePool,
+    }
+
+    async fn setup() -> Ctx {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("chat.db")).await.unwrap();
+        let users = SqliteUserStore::new(db.pool().clone());
+        for handle in ["u1", "u2"] {
+            users
+                .create(&User {
+                    id: UserId::new(handle),
+                    handle: handle.to_string(),
+                    display_name: handle.to_string(),
+                    kind: UserKind::Human,
+                    owner_type: OwnerType::User,
+                    owner_id: None,
+                    password_hash: Some("h".to_string()),
+                    avatar_url: None,
+                    is_admin: false,
+                    created_at: Timestamp(1000),
+                })
+                .await
+                .unwrap();
+        }
+        let convs = SqliteConversationStore::new(db.pool().clone());
+        convs
+            .create(
+                &Conversation {
+                    id: ConversationId::new("c1"),
+                    kind: ConversationKind::Group,
+                    title: None,
+                    created_by: UserId::new("u1"),
+                    direct_key: None,
+                    visibility: Visibility::Private,
+                    history_visibility: HistoryVisibility::Open,
+                    rich_freeze_after_seconds: 604_800,
+                    dissolved_at: None,
+                    created_at: Timestamp(1000),
+                },
+                &Membership {
+                    conversation_id: ConversationId::new("c1"),
+                    user_id: UserId::new("u1"),
+                    role: MemberRole::Owner,
+                    joined_at: Timestamp(1000),
+                    left_at: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        Ctx {
+            _dir: dir,
+            store: SqliteMessageStore::new(db.pool().clone()),
+            pool: db.pool().clone(),
+        }
+    }
+
+    fn text_message(id: &str, seq: i64, body: &str) -> Message {
+        Message {
+            id: MessageId::new(id),
+            conversation_id: ConversationId::new("c1"),
+            seq,
+            sender_id: UserId::new("u1"),
+            kind: MessageKind::Text,
+            body: Some(body.to_string()),
+            segments: Vec::new(),
+            rich: None,
+            file_id: None,
+            state_scope: StateScope::PerUser,
+            requested_by: None,
+            origin: "human".to_string(),
+            reply_to: None,
+            created_at: Timestamp(2000),
+        }
+    }
+
+    #[tokio::test]
+    async fn next_seq_starts_at_one_and_increments() {
+        let ctx = setup().await;
+        let c = ConversationId::new("c1");
+        assert_eq!(ctx.store.next_seq(&c).await.unwrap(), 1);
+        assert_eq!(ctx.store.next_seq(&c).await.unwrap(), 2);
+        assert_eq!(ctx.store.next_seq(&c).await.unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn next_seq_is_per_conversation() {
+        let ctx = setup().await;
+        // 给另一个会话建行
+        sqlx::raw_sql(
+            "INSERT INTO conversations (id, kind, created_by, visibility, history_visibility, rich_freeze_after_seconds, created_at)
+             VALUES ('c2', 'group', 'u1', 'private', 'open', 604800, 1000)",
+        )
+        .execute(&ctx.pool)
+        .await
+        .unwrap();
+
+        let c1 = ConversationId::new("c1");
+        let c2 = ConversationId::new("c2");
+        assert_eq!(ctx.store.next_seq(&c1).await.unwrap(), 1);
+        assert_eq!(ctx.store.next_seq(&c2).await.unwrap(), 1);
+        assert_eq!(ctx.store.next_seq(&c1).await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn append_and_read_back() {
+        let ctx = setup().await;
+        let m = text_message("m1", 1, "你好");
+        ctx.store.append(&m).await.unwrap();
+
+        let read = ctx.store.get(&m.id).await.unwrap().unwrap();
+        assert_eq!(read.body.as_deref(), Some("你好"));
+        assert_eq!(read.kind, MessageKind::Text);
+        assert_eq!(read.seq, 1);
+        assert_eq!(read.origin, "human");
+    }
+
+    #[tokio::test]
+    async fn duplicate_id_is_conflict() {
+        let ctx = setup().await;
+        ctx.store.append(&text_message("m1", 1, "a")).await.unwrap();
+
+        // 同一个 id 再写一次（断网重发场景）
+        let err = ctx
+            .store
+            .append(&text_message("m1", 2, "b"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, msg::DUPLICATE_ID);
+    }
+
+    #[tokio::test]
+    async fn duplicate_seq_is_rejected() {
+        let ctx = setup().await;
+        ctx.store.append(&text_message("m1", 1, "a")).await.unwrap();
+        // 同一个 seq 但不能重复
+        let err = ctx
+            .store
+            .append(&text_message("m2", 1, "b"))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, msg::DUPLICATE_ID);
+    }
+
+    #[tokio::test]
+    async fn history_is_ordered_by_seq() {
+        let ctx = setup().await;
+        for (id, seq) in [("m1", 1), ("m2", 2), ("m3", 3)] {
+            ctx.store.append(&text_message(id, seq, id)).await.unwrap();
+        }
+        let history = ctx
+            .store
+            .list_history(&ConversationId::new("c1"), 0, 100, None)
+            .await
+            .unwrap();
+        let seqs: Vec<i64> = history.iter().map(|m| m.seq).collect();
+        assert_eq!(seqs, vec![1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn last_message_and_count_after() {
+        let ctx = setup().await;
+        let c = ConversationId::new("c1");
+
+        assert!(ctx.store.last_message(&c).await.unwrap().is_none());
+        assert_eq!(ctx.store.count_after(&c, 0).await.unwrap(), 0);
+
+        for (id, seq) in [("m1", 1), ("m2", 2), ("m3", 3)] {
+            ctx.store.append(&text_message(id, seq, id)).await.unwrap();
+        }
+
+        let last = ctx.store.last_message(&c).await.unwrap().unwrap();
+        assert_eq!(last.seq, 3);
+        assert_eq!(ctx.store.count_after(&c, 0).await.unwrap(), 3);
+        assert_eq!(ctx.store.count_after(&c, 1).await.unwrap(), 2);
+        assert_eq!(ctx.store.count_after(&c, 3).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn rich_message_round_trips() {
+        let ctx = setup().await;
+        let mut m = text_message("m1", 1, "");
+        m.kind = MessageKind::Rich;
+        m.body = None;
+        m.rich = Some(RichContent {
+            html: "<p>x</p>".to_string(),
+            css: ".a{color:red}".to_string(),
+            actions: Vec::new(),
+        });
+        ctx.store.append(&m).await.unwrap();
+
+        let read = ctx.store.get(&m.id).await.unwrap().unwrap();
+        assert_eq!(read.kind, MessageKind::Rich);
+        let rich = read.rich.unwrap();
+        assert_eq!(rich.html, "<p>x</p>");
+        assert_eq!(rich.css, ".a{color:red}");
+    }
+
+    #[tokio::test]
+    async fn segments_round_trip() {
+        let ctx = setup().await;
+        let mut m = text_message("m1", 1, "第一句。第二句。");
+        m.segments = vec![
+            MessageSegment {
+                text: "第一句。".to_string(),
+                delay_ms: 100,
+            },
+            MessageSegment {
+                text: "第二句。".to_string(),
+                delay_ms: 200,
+            },
+        ];
+        ctx.store.append(&m).await.unwrap();
+
+        let read = ctx.store.get(&m.id).await.unwrap().unwrap();
+        assert_eq!(read.segments.len(), 2);
+        assert_eq!(read.segments[0].text, "第一句。");
+        assert_eq!(read.segments[1].delay_ms, 200);
+    }
+
+    #[tokio::test]
+    async fn concurrent_next_seq_does_not_duplicate() {
+        // 10 个并发请求各取一个序号，结果应该是 1..=10 的排列
+        let ctx = setup().await;
+        let store = std::sync::Arc::new(ctx.store);
+        let c = ConversationId::new("c1");
+
+        let mut handles = Vec::new();
+        for _ in 0..10 {
+            let store = store.clone();
+            let c = c.clone();
+            handles.push(tokio::spawn(
+                async move { store.next_seq(&c).await.unwrap() },
+            ));
+        }
+
+        let mut seqs = Vec::new();
+        for h in handles {
+            seqs.push(h.await.unwrap());
+        }
+        seqs.sort_unstable();
+        assert_eq!(seqs, (1..=10).collect::<Vec<i64>>(), "序号必须唯一且连续");
+    }
+}

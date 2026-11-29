@@ -1,0 +1,15 @@
+[package]
+name = "chat-capability"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "能力接口（trait）。只有定义，没有实现。"
+
+[dependencies]
+chat-common = { workspace = true }
+chat-domain = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+async-trait = "0.1"
+tokio = { workspace = true }

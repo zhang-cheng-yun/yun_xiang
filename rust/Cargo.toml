@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/chat-common",
+    "crates/chat-domain",
+    "crates/chat-capability",
+    "crates/chat-store-sqlite",
+    "crates/chat-application",
+    "crates/chat-adapter-http",
+    "crates/chat-adapter-cli",
+    "crates/chatsrv",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+
+[workspace.dependencies]
+chat-common = { path = "crates/chat-common" }
+chat-domain = { path = "crates/chat-domain" }
+chat-capability = { path = "crates/chat-capability" }
+chat-store-sqlite = { path = "crates/chat-store-sqlite" }
+chat-store-memory = { path = "crates/chat-store-memory" }
+chat-application = { path = "crates/chat-application" }
+chat-adapter-http = { path = "crates/chat-adapter-http" }
+chat-adapter-ws = { path = "crates/chat-adapter-ws" }
+chat-adapter-cli = { path = "crates/chat-adapter-cli" }
+
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+axum = { version = "0.7", features = ["ws"] }
+tower-http = { version = "0.5", features = ["fs", "trace"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
+ulid = { version = "1", features = ["serde"] }
+argon2 = "0.5"
+ammonia = "4"
+lightningcss = "1"
+uuid = { version = "1", features = ["v4"] }
+clap = { version = "4", features = ["derive", "env"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+base64 = "0.22"
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+strip = true

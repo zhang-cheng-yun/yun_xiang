@@ -1,0 +1,543 @@
+[
+  {
+    "input": null,
+    "ok": true,
+    "result": []
+  },
+  {
+    "input": [],
+    "ok": true,
+    "result": []
+  },
+  {
+    "input": [
+      {
+        "type": "toggle_item",
+        "selector": "div[data-pf-id]"
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "toggle_item",
+        "selector": "div[data-pf-id]",
+        "id_attr": "data-pf-id"
+      }
+    ]
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "button",
+        "id_attr": "data-x"
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "button_click",
+        "selector": "button",
+        "id_attr": "data-x"
+      }
+    ]
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "  button  "
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "button_click",
+        "selector": "button",
+        "id_attr": "data-pf-id"
+      }
+    ]
+  },
+  {
+    "input": [
+      {
+        "type": "form_submit",
+        "selector": "form.pf"
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "form_submit",
+        "selector": "form.pf",
+        "id_attr": "data-pf-id"
+      }
+    ]
+  },
+  {
+    "input": [
+      {
+        "type": "text_input",
+        "selector": "input"
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "text_input",
+        "selector": "input",
+        "id_attr": "data-pf-id"
+      }
+    ]
+  },
+  {
+    "input": [
+      {
+        "type": "select_option",
+        "selector": "select"
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "select_option",
+        "selector": "select",
+        "id_attr": "data-pf-id"
+      }
+    ]
+  },
+  {
+    "input": {},
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": "not-a-list",
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": 1,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "wat",
+        "selector": "div"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "selector": "div"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": ""
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "   "
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "div{x}"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "div;"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "a}b"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": 1
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": ""
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": null
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": "not-a-dict-item",
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      },
+      {
+        "type": "button_click",
+        "selector": "b",
+        "id_attr": "data-pf-id"
+      }
+    ]
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      },
+      {
+        "type": "button_click",
+        "selector": "b"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中"
+      }
+    ],
+    "ok": true,
+    "result": [
+      {
+        "type": "button_click",
+        "selector": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+        "id_attr": "data-pf-id"
+      }
+    ]
+  },
+  {
+    "input": [
+      {
+        "type": "button_click",
+        "selector": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中"
+      }
+    ],
+    "ok": false,
+    "code": "rich.invalid_action"
+  }
+]

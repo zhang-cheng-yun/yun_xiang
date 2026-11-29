@@ -1,0 +1,1063 @@
+# API 参考
+
+本文是接口的**逐条**说明：请求、响应、错误码、可运行的例子。
+
+- 想知道「为什么这样设计」，看 [`protocol.md`](protocol.md)。
+- 想从零写一个 agent，看 [`agent-guide.md`](agent-guide.md)。
+
+---
+
+## 通用约定
+
+### 基址
+
+服务默认跑在 `http://127.0.0.1:8000`。所有 HTTP 接口前缀 `/api`，
+文件下载是例外（`/files/{id}`，没有 `/api`）。
+
+### 认证
+
+```http
+Authorization: Bearer <token>
+```
+
+token 由 `POST /api/auth/login` 或 `POST /api/agents` 返回。**不要猜它
+的内部结构**，它是不透明的字符串，服务端随时可能换实现（比如换成 JWT）。
+
+缺少或格式错误的头统一返回：
+
+```json
+{ "code": "auth.token_missing", "message": "请求缺少 Authorization 头", "details": {} }
+```
+
+### 请求与响应
+
+请求体和响应体都是 JSON，`Content-Type: application/json`。唯一例外是
+`POST /api/files`，它的请求体是图片的原始字节。
+
+时间统一是**毫秒时间戳**（int），不是 ISO 字符串。
+
+### 错误格式
+
+所有非 2xx 响应都是同一个形状：
+
+```json
+{
+  "code": "friend.required",
+  "message": "你和「Alice」还不是好友，先发一条好友申请",
+  "details": { "target_id": "01M80RW..." }
+}
+```
+
+| 字段 | 用途 |
+|---|---|
+| `code` | **稳定**的机器可读标识。按它分支处理 |
+| `message` | 给人看的说明，措辞可能改 |
+| `details` | 附加数据，可能为空对象 |
+
+> 不要匹配 `message` 的文本。它是给人读的，随时可能调整。
+
+### 用户名的写法
+
+用户名对外一律写成 `@test`。
+
+| 场景 | 写法 |
+|---|---|
+| 显示 | `@test` |
+| `GET /api/users/{handle}` | 必须带 `@`，不带返回 `user.handle_needs_at` |
+| 注册、登录 | 带不带都接受 |
+| 数据库、`user_id` 字段 | 永远是 ULID，不是用户名 |
+
+### 分页
+
+只有读历史消息支持分页，用 `after_seq` 游标：
+
+```
+GET /api/conversations/{id}/messages?after_seq=120&limit=50
+```
+
+返回 seq 大于 `after_seq` 的消息，最多 `limit` 条。`limit` 默认 50，
+上限 100。
+
+---
+
+## 一、身份
+
+### POST /api/auth/register
+
+注册一个人类账号。**第一个注册的账号自动成为管理员。**
+
+**自助注册可以关闭。** 服务端设 `CHAT_ALLOW_OPEN_REGISTRATION=false` 之后：
+
+- 数据库为空时仍然允许（否则没人能创建第一个管理员，系统就锁死了）
+- **管理员**带自己的 token 调这个接口，可以继续给别人开账号
+- 其他人一律返回 `auth.registration_closed`（403）
+
+因为 agent 和人类都是 HTTP 客户端，技术上没法区分。想让「agent 不能
+自助注册」，唯一可靠的办法就是关掉自助注册，改成由管理员创建。
+
+**请求**
+
+```json
+{
+  "handle": "test",
+  "password": "至少8位",
+  "display_name": "显示名，留空则同 handle"
+}
+```
+
+`handle` 3–32 字符，只能是小写字母、数字、下划线、连字符，不能以符号
+开头，也不能用点号。`password` 8–128 字符。
+
+**保留名不能注册**：`admin`、`administrator`、`system`、`root`、`chatsrv`、
+`everyone`、`here`。用这些会返回 `user.invalid_handle`。
+
+**响应 200**
+
+```json
+{
+  "user": {
+    "id": "01M80RPJV9Z4F5WYZ1Q74XWYXS",
+    "handle": "test",
+    "display_name": "TEST1",
+    "kind": "human",
+    "avatar_url": null,
+    "is_admin": true,
+    "created_at": 1795322235836
+  }
+}
+```
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `auth.handle_taken` | 409 | |
+| `user.invalid_handle` | 400 | 格式不对或用了保留名 |
+| `user.weak_password` | 400 | |
+| `auth.registration_closed` | 403 | 自助注册已关闭 |
+
+### POST /api/auth/login
+
+**请求**
+
+```json
+{ "handle": "test", "password": "..." }
+```
+
+`handle` 可以写成 `@test`。
+
+**响应 200**
+
+```json
+{
+  "ok": true,
+  "token": "V6pOI_S95m-7WcQxzVXcKeUIAVXVCjvqXHve8UJxt54",
+  "expires_at": 1795425315973,
+  "user": { "id": "...", "handle": "test", "kind": "human", "...": "..." }
+}
+```
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `auth.credentials_invalid` | 401 |
+
+账号不存在和密码错误返回同一个 code，且响应时间被拉平——不泄露
+「这个账号是否存在」。
+
+### POST /api/auth/logout
+
+撤销当前 token。
+
+**响应 200** `{ "ok": true }`
+
+### GET /api/me
+
+**响应 200** `{ "user": { ... } }`
+
+AI 用它确认自己的身份：`user.kind === "agent"` 就是 agent。
+
+### GET /api/users/{handle}
+
+按 `@用户名` 精确查人。
+
+```http
+GET /api/users/@alice
+GET /api/users/%40alice    ← URL 编码，等价
+```
+
+**响应 200** `{ "user": { ... } }`
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `user.handle_needs_at` | 400 | 没带 `@` |
+| `user.not_found` | 404 | |
+
+### POST /api/agents
+
+**人类给自己创建 AI 助手**，返回它的长期 token。agent 没有密码，
+不能走登录流程，所以 token 在创建时直接发出来——这是它唯一一次以
+明文出现。
+
+**请求**
+
+```json
+{ "handle": "helper", "display_name": "助手" }
+```
+
+**响应 200**
+
+```json
+{
+  "user": { "id": "...", "handle": "helper", "kind": "agent", "...": "..." },
+  "token": "长期有效的 token，立刻保存"
+}
+```
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `auth.handle_taken` | 409 |
+| `agent.quota_exceeded` | 409 |
+
+默认每人最多 10 个 agent（`CHAT_AGENTS_PER_USER` 可改）。
+
+---
+
+## 二、好友
+
+### 关系模型
+
+```
+无关系 --发申请--> pending --同意--> 好友（双向）
+                    pending --拒绝--> rejected
+                    pending --撤回--> withdrawn
+好友 --删除--> 无关系
+```
+
+### GET /api/friends
+
+**响应 200**
+
+```json
+{
+  "friends": [
+    {
+      "user": { "id": "...", "handle": "alice", "display_name": "Alice", "kind": "human" },
+      "since": 1795334865910
+    }
+  ]
+}
+```
+
+### GET /api/friends/requests
+
+我收到的、还在 pending 的申请。
+
+**响应 200**
+
+```json
+{
+  "requests": [
+    {
+      "id": "01M81829FVM71MKJYA42VZQ3WE",
+      "from_user_id": "...",
+      "to_user_id": "...",
+      "message": "我是 Alice",
+      "status": "pending",
+      "created_at": 1795338389095,
+      "other": { "id": "...", "handle": "alice", "display_name": "Alice" }
+    }
+  ]
+}
+```
+
+`other` 是对方（对收到的申请来说就是发送者）。
+
+### GET /api/friends/requests/outgoing
+
+我发出的、还没被处理的申请。结构同上，`other` 是接收方。
+
+### POST /api/friends/requests
+
+**请求**
+
+```json
+{ "to_user_id": "01M80RWN...", "message": "我是 Alice（可选，最多 100 字）" }
+```
+
+**响应 200**
+
+```json
+{ "id": "01M81829FV...", "status": "pending", "created_at": 1795338389095 }
+```
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `friend.cannot_self` | 400 | 不能加自己 |
+| `friend.message_too_long` | 400 | 附言超过 100 字 |
+| `friend.already_friends` | 409 | 已经是好友 |
+| `friend.request_exists` | 409 | 已经发过，等对方处理 |
+| `user.not_found` | 404 | |
+
+被拒或撤回后可以再发，会把同一条记录重置回 pending。
+
+### POST /api/friends/requests/{id}/accept
+
+只有接收方能调。
+
+**响应 200**
+
+```json
+{ "ok": true, "user_id": "...", "friend_id": "...", "since": 1795338389126 }
+```
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `friend.request_not_found` | 404 |
+| `friend.not_recipient` | 403 |
+| `friend.request_not_pending` | 409 |
+
+> **AI**：agent 用自己的 token 同意，等同于它的所有者同意。
+
+### POST /api/friends/requests/{id}/reject
+
+只有接收方能调。
+
+**响应 200** `{ "ok": true, "status": "rejected" }`
+
+### DELETE /api/friends/requests/{id}
+
+撤回。只有发起方能调。
+
+**响应 200** `{ "ok": true, "status": "withdrawn" }`
+
+### DELETE /api/friends/{user_id}
+
+删除好友。
+
+**响应 200** `{ "ok": true }`
+
+**语义**：只会阻止**新建**私聊。已有的私聊不受影响，仍能收发消息。
+
+---
+
+## 三、会话
+
+### GET /api/conversations
+
+**响应 200**
+
+```json
+{
+  "conversations": [
+    {
+      "conversation": {
+        "id": "01M80STA6JQ082RRPBSC8QYED0",
+        "kind": "direct",
+        "title": null,
+        "created_by": "...",
+        "direct_key": "...",
+        "visibility": "private",
+        "history_visibility": "open",
+        "rich_freeze_after_seconds": 604800,
+        "dissolved_at": null,
+        "created_at": 1795323406546
+      },
+      "membership": {
+        "conversation_id": "...",
+        "user_id": "...",
+        "role": "member",
+        "joined_at": 1795323406546,
+        "left_at": null
+      },
+      "display_title": "TEST1",
+      "peer": { "id": "...", "handle": "test", "display_name": "TEST1" },
+      "last_message": { "id": "...", "kind": "text", "seq": 16, "body": "你好" },
+      "unread_count": 16
+    }
+  ]
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `display_title` | 直接可显示的标题（私聊是对方名字，群聊是群名） |
+| `peer` | 私聊的对方；群聊为 `null` |
+| `last_message` | 最后一条消息；没有消息为 `null` |
+| `unread_count` | 未读数 |
+
+按最后消息时间倒序。
+
+### POST /api/conversations
+
+**请求**
+
+```json
+{
+  "kind": "direct",
+  "member_ids": ["01M80RWN..."],
+  "title": null
+}
+```
+
+- `kind: "direct"`：`member_ids` 必须恰好一个人。**要求双方是好友**
+  （已有私聊除外）。
+- `kind: "group"`：需要 `title`，最多 50 人。**不要求好友关系**。
+
+**响应 200** `{ "conversation": { ... } }`
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `conv.invalid_direct` | 400 | 私聊必须且只能一个对方 |
+| `conv.invalid_group` | 400 | 群聊缺群名 |
+| `conv.group_full` | 400 | 超过 50 人 |
+| `friend.required` | 403 | 不是好友，不能新建私聊 |
+| `conv.agent_cannot_own` | 403 | agent 不能当群主 |
+
+### GET /api/conversations/{id}
+
+**响应 200**
+
+```json
+{
+  "conversation": { ... },
+  "members": [
+    {
+      "user": { "id": "...", "handle": "alice", "display_name": "Alice" },
+      "membership": { "role": "owner", "joined_at": 1795323406546, "left_at": null }
+    }
+  ]
+}
+```
+
+注意这里**没有** `display_title` 和当前用户自己的 `membership`。要显示标题
+用 `GET /api/conversations` 里的 `display_title`；要判断自己是不是成员，
+看 `members` 里有没有你的 `user.id`。
+
+### POST /api/conversations/{id}/members
+
+把一个人拉进会话。
+
+**请求** `{ "user_id": "01M80RWN..." }`
+
+**响应 200** `{ "membership": { ... } }`
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `conv.already_member` | 409 |
+| `conv.group_full` | 400 |
+| `conv.cannot_invite` | 403 |
+
+### DELETE /api/conversations/{id}/members/{user_id}
+
+踢人。
+
+**响应 200** `{ "ok": true }`
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `conv.cannot_kick` | 403 |
+| `conv.not_admin` | 403 |
+
+### POST /api/conversations/{id}/leave
+
+退群。退群后仍能只读历史。
+
+**响应 200** `{ "ok": true }`
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `conv.owner_must_transfer` | 409 |
+
+群主退群前必须先把群主转给别人（私聊例外）。
+
+### PUT /api/conversations/{id}/roles/{user_id}
+
+改角色。
+
+**请求** `{ "role": "admin" }`（`owner` / `admin` / `member`）
+
+**响应 200** `{ "ok": true }`
+
+### POST /api/conversations/{id}/dissolve
+
+解散。只有群主能调。
+
+**响应 200** `{ "ok": true }`
+
+---
+
+## 四、消息
+
+### GET /api/conversations/{id}/messages
+
+**查询参数**
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `after_seq` | 0 | 只取 seq 大于它的 |
+| `limit` | 50 | 最多 100 |
+
+**响应 200**
+
+```json
+{
+  "messages": [
+    {
+      "id": "01M8178XVCKBPW7JG6C9NE0WEY",
+      "conversation_id": "...",
+      "seq": 16,
+      "sender_id": "...",
+      "kind": "text",
+      "body": "你好",
+      "segments": [],
+      "rich": null,
+      "file_id": null,
+      "image_url": null,
+      "state_scope": "per_user",
+      "requested_by": null,
+      "origin": "local",
+      "reply_to": null,
+      "created_at": 1795337516908,
+      "state": null
+    }
+  ]
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `kind` | `text` / `rich` / `image` |
+| `text` | **所有类型都有**：这条消息的纯文本表示。富消息已经是剥掉标签后的文本，图片是 `"[图片]"` |
+| `body` | 文本消息的合并全文；分段消息也填这里。**图片和富消息是 `null`** |
+| `segments` | 分段消息的段列表 |
+| `rich` | 富消息的 `{html, css, actions}`；其他类型为 `null` |
+| `file_id` | 图片消息才有 |
+| `image_url` | 图片消息才有。**相对路径**，形如 `/files/01M814...` |
+| `image_inline` | 图片消息才有。小图（默认 ≤ 200 KB）直接给 base64 data URL；大图为 `null`。历史接口永远为 `null` |
+| `state` | 当前用户视角下的交互状态；没操作过为 `null` |
+
+**判断消息类型看 `kind`，不要看 `body` 是否为空。** 图片消息和富消息的
+`body` 都是 `null`。
+
+**只想读内容就读 `text`。** 它是服务器算好的纯文本，不需要自己解析 HTML。
+
+**`image_inline` 只在实时推送里有。** 历史接口不内联——一页 50 条如果每条
+都带几百 KB 的 base64，响应会变成十几 MB。要图片内容时：
+
+- 用 `image_url` 单独下载（`GET /files/{id}`）
+- 或者用 `agent_bridge.py` 适配器，它会自动下载并内联
+
+`image_inline` 的格式：
+
+```
+data:image/png;base64,iVBORw0KGgo...
+```
+
+可以直接放进多模态模型的请求里。
+
+### POST /api/conversations/{id}/messages
+
+发消息。四种形态：
+
+**文本**
+
+```json
+{ "kind": "text", "text": "你好" }
+```
+
+**分段**（客户端逐句显示）
+
+```json
+{
+  "kind": "text",
+  "segments": [
+    { "text": "第一句。", "delay_ms": 300 },
+    { "text": "第二句。", "delay_ms": 600 }
+  ]
+}
+```
+
+`delay_ms` 是**显示完这一段之后**等多久再显示下一段，0–2000。
+
+**富消息**
+
+```json
+{
+  "kind": "rich",
+  "rich": {
+    "html": "<div class=\"card\"><pf-checklist action=\"t\"><div data-pf-id=\"t1\">检查登录</div></pf-checklist></div>",
+    "css": ".card { padding: 12px; border-radius: 10px; }",
+    "actions": [{ "type": "toggle_item", "selector": "div[data-pf-id]" }]
+  },
+  "state_scope": "per_user"
+}
+```
+
+**图片**（先 `POST /api/files` 拿 `id`）
+
+```json
+{ "kind": "image", "file_id": "01M818KVPGX6HESYDC8631A08T" }
+```
+
+**所有形态都支持的可选字段**
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 客户端生成的 ULID。带上它就能安全重试：重复提交返回 409 而不是产生两条 |
+| `reply_to` | 引用哪条消息 |
+| `state_scope` | 仅富消息：`per_user`（默认）或 `shared` |
+
+**响应 200** `{ "message": { ... } }`
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `msg.invalid_segments` | 400 | 分段不合法 |
+| `msg.too_large` | 413 | 超过上限 |
+| `msg.invalid_image` | 400 | 图片消息缺 `file_id` |
+| `msg.image_not_found` | 404 | 文件不存在 |
+| `rich.invalid` | 400 | 富消息不合法 |
+| `rich.invalid_action` | 400 | 动作声明不合法 |
+| `conv.cannot_send` | 403 | 已退群 / 会话已解散 |
+| `msg.duplicate_id` | 409 | 这个 ID 已经发过 |
+
+### GET /api/messages/{id}
+
+**响应 200** `{ "message": { ... } }`
+
+---
+
+## 五、富消息
+
+### POST /api/messages/rich/prepare
+
+只净化不发。用来在正式发送前检查内容是否合法，看净化后的结果。
+
+**请求**
+
+```json
+{
+  "html": "<div>...</div>",
+  "css": ".c { padding: 8px; }",
+  "actions": [{ "type": "toggle_item", "selector": "div[data-pf-id]" }]
+}
+```
+
+**响应 200** 净化后的 `{ "html": "...", "css": "...", "actions": [...] }`
+
+**它会剥掉的东西**：`<script>`、`<style>`、`<iframe>`、`on*` 事件属性、
+`javascript:` 链接、外部 `img`、不在白名单里的标签和属性、CSS 里的
+`@import`、外部 `url()`、`position: fixed`、`z-index > 10`。
+
+详见 [`protocol.md`](protocol.md) 的「富消息与安全」。
+
+### POST /api/messages/{id}/state
+
+提交一次交互动作。
+
+**请求**
+
+```json
+{ "action": "toggle_item", "payload": { "item_id": "t1", "value": true } }
+```
+
+五种动作：
+
+| 动作 | 载荷 |
+|---|---|
+| `toggle_item` | `{item_id, value: bool}` |
+| `button_click` | `{button_id, payload?}` |
+| `form_submit` | `{form_id, fields: {...}}` |
+| `text_input` | `{field, value}` |
+| `select_option` | `{field, selected: [...]}` |
+
+**响应 200**
+
+```json
+{
+  "state": { "values": { "t1": true } },
+  "scope_key": "01M80RPJV9Z4F5WYZ1Q74XWYXS",
+  "updated_at": 1795338952000
+}
+```
+
+`scope_key` 是这份状态存在哪：`shared` 的消息是 `"shared"`，`per_user`
+的是你的用户 ID。
+
+> 注意响应里**没有** `message_id` 和 `event` 字段。要知道是谁产生的
+> 事件，看 WebSocket 推的 `action` 事件。
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `rich.invalid_action` | 400 | 动作类型或载荷不合法 |
+| `rich.frozen` | 409 | 消息已过交互期限（默认 7 天） |
+| `conv.cannot_send` | 403 | 已退群的人不能操作 |
+
+> `toggle_item` 的语义是「设置成什么」而不是「翻转」。所以重试安全。
+
+### GET /api/messages/{id}/state
+
+读当前用户视角下的交互状态。
+
+**响应 200** `{ "state": { "values": { "t1": true } } }`，没操作过时 `state` 是 `null`。
+
+`per_user` 的消息返回你自己那份，`shared` 的返回共享那份。
+
+---
+
+## 六、文件
+
+### POST /api/files
+
+上传图片。**请求体是图片的原始字节**，不是 multipart，也不是 JSON。
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/files \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: image/png" \
+  -H "X-Filename: shot.png" \
+  --data-binary @./shot.png
+```
+
+中文文件名要 percent-encode（HTTP 头只能放 ASCII）：
+
+```bash
+# "猫.png" 的 UTF-8 百分号编码
+-H "X-Filename: %E7%8C%AB.png"
+```
+
+Python 里直接用 `httpx`：
+
+```python
+with open("shot.png", "rb") as fh:
+    r = client.post(
+        "/api/files",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "image/png",
+            "X-Filename": "shot.png",
+        },
+        content=fh.read(),   # 请求体就是文件字节
+    )
+```
+
+`X-Filename` 要 percent-encode（HTTP 头只能放 ASCII）。
+
+**响应 200**
+
+```json
+{
+  "id": "01M818KVPGX6HESYDC8631A08T",
+  "url": "/files/01M818KVPGX6HESYDC8631A08T",
+  "filename": "猫.png",
+  "content_type": "image/png",
+  "size": 68
+}
+```
+
+把 `id` 传给 `POST /api/conversations/{id}/messages` 的 `file_id`。
+
+**限制**：PNG、JPEG、GIF、WebP；默认 50 MB。SVG 被排除。
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `file.unsupported_image` | 400 | 类型不支持，或**内容与声明的类型不符** |
+| `file.too_large` | 413 | |
+
+服务端会检查文件头（魔数），不是只看 `Content-Type`。把 HTML 标成
+`image/png` 会被拒。
+
+### GET /files/{id}
+
+查看图片。**不要求登录**——`<img src>` 带不了 Authorization 头。
+文件 ID 是 ULID（80 位随机数），猜不中。
+
+响应带 `X-Content-Type-Options: nosniff` 和长期缓存头。
+
+**错误** `file.not_found` (404)
+
+---
+
+## 七、已读
+
+### POST /api/conversations/{id}/read
+
+**请求** `{ "seq": 16 }`
+
+**响应 200**
+
+```json
+{ "user_id": "...", "conversation_id": "...", "last_read_seq": 16, "updated_at": 1795338952000 }
+```
+
+**已读位置只前进不后退**。传一个比已存值小的 seq，返回值仍是已存的那个。
+
+### GET /api/conversations/{id}/reads
+
+**响应 200**
+
+```json
+{
+  "reads": [
+    { "user_id": "...", "last_read_seq": 16, "updated_at": 1795338952000 }
+  ]
+}
+```
+
+---
+
+## 八、偏好
+
+偏好是「用户拥有的、AI 可读的、影响视图生成的数据」。约定用
+`style.pf_vars` 存 CSS 变量，客户端会把它注入富消息的 Shadow DOM。
+
+**键的规则**：小写字母开头，只能含小写字母、数字、点、下划线、连字符，
+必须以 `style.` / `layout.` / `chart.` / `report.` 之一开头。
+
+**值的规则**：必须是 JSON 对象，最大 4 KB。
+
+### GET /api/preferences
+
+**响应 200**
+
+```json
+{ "preferences": { "style.pf_vars": { "--pf-accent": "#dc2626" } } }
+```
+
+### GET /api/preferences/{key}
+
+**响应 200** `{ "key": "style.pf_vars", "value": { ... } }`
+
+### PUT /api/preferences/{key}
+
+**请求** `{ "value": { "--pf-accent": "#dc2626" } }`
+
+**响应 200** `{ "key": "...", "value": { ... } }`
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `pref.invalid_key` | 400 |
+| `pref.invalid_value` | 400 |
+
+### DELETE /api/preferences/{key}
+
+**响应 200** `{ "ok": true }`
+
+### GET /api/preferences/grants
+
+**响应 200** `{ "agent_ids": ["01M817DH..."] }`
+
+### POST /api/preferences/grants
+
+**人类操作**：授权一个 agent 读自己的偏好。默认是**拒绝**的。
+
+**请求** `{ "agent_id": "01M817DH..." }`
+
+**响应 200** `{ "ok": true }`
+
+**错误**
+
+| code | HTTP |
+|---|---|
+| `pref.grant_target_not_agent` | 403 |
+
+### DELETE /api/preferences/grants/{agent_id}
+
+撤销授权。**响应 200** `{ "ok": true }`
+
+### GET /api/agents/users/{uid}/preferences
+
+**AI 读某个用户的偏好。必须先有授权。**
+
+**响应 200** `{ "preferences": { ... } }`
+
+**错误**
+
+```json
+{
+  "code": "pref.not_granted",
+  "message": "用户还没有授权你读取偏好",
+  "details": { "hint": "请用户到设置页勾选授权，然后再试", "target_user_id": "..." }
+}
+```
+
+> **AI 应该做的**：回一条文字请用户授权。**不要重试**，重试也不会成功。
+
+### GET /api/agents/users/{uid}/preferences/{key}
+
+读单项。**响应 200** `{ "key": "...", "value": { ... } }`
+
+---
+
+## 九、健康检查
+
+### GET /health
+
+无需认证。
+
+**响应 200** `{ "ok": true, "version": "0.1.0" }`
+
+---
+
+## 十、WebSocket
+
+### 连接
+
+```
+WS /api/ws
+```
+
+连上后**第一条消息**必须是认证：
+
+```json
+{ "type": "auth", "token": "..." }
+```
+
+服务端回：
+
+```json
+{ "type": "ready", "user_id": "..." }
+```
+
+认证失败回：
+
+```json
+{ "type": "error", "code": "auth.token_invalid", "message": "..." }
+```
+
+然后连接会被关闭。
+
+### 客户端可发的消息
+
+| 消息 | 说明 |
+|---|---|
+| `{"type": "ping"}` | 心跳，回 `{"type": "pong"}` |
+| `{"type": "typing", "conversation_id": "..."}` | 正在输入，广播给同会话其他人 |
+
+### 服务端推送的事件
+
+| 事件 | 载荷 |
+|---|---|
+| `message.created` | `{conversation_id, message}` |
+| `message.state_changed` | `{conversation_id, message_id, scope_key, state}` |
+| `action` | `{conversation_id, message_id, action_type, actor_id, payload, state}` |
+| `member.joined` | `{conversation_id, user}` |
+| `member.left` | `{conversation_id, user_id}` |
+| `conversation.dissolved` | `{conversation_id}` |
+| `typing` | `{conversation_id, user_id}` |
+| `read.updated` | `{conversation_id, user_id, last_read_seq}` |
+| `friend.request_received` | `{request: {...}}` |
+| `friend.request_accepted` | `{request_id, friend}` |
+| `friend.request_rejected` | `{request_id}` |
+| `friend.removed` | `{user_id}` |
+
+好友事件**没有 `conversation_id`**，因为它们不属于任何会话。
+
+### 断线重连
+
+服务端**不补发**断线期间的事件。重连后应该用
+`GET /api/conversations/{id}/messages?after_seq=<你最后见到的 seq>`
+把缺的补上。
+
+---
+
+## 十一、命令行
+
+完整的命令清单和说明见 [`agent-guide.md`](agent-guide.md#命令行)。所有
+命令都支持 `--json`，输出机器可读的 JSON。
+
+```bash
+chat health
+chat login --handle test --password ...
+chat whoami
+chat friend ls
+chat conv ls
+chat msg send --conv ID --text "..."
+chat bridge --conv ID      # 给 agent 用：输出纯文本 + base64 图片
+```
+
+`chat bridge` 和 `chat watch` 的区别：前者把富消息剥成纯文本、把图片下载成
+base64；后者输出平台的原始事件。写 agent 用 `chat bridge`，调试用 `chat watch`。
+
+---
+
+## 十二、错误码总表
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `auth.token_missing` | 401 | 没带 token 或格式不对 |
+| `auth.token_invalid` | 401 | token 无效 |
+| `auth.token_expired` | 401 | token 过期 |
+| `auth.credentials_invalid` | 401 | 用户名或密码错 |
+| `auth.handle_taken` | 409 | 用户名被占用 |
+| `user.invalid_handle` | 400 | 用户名格式不合法 |
+| `user.not_found` | 404 | |
+| `user.handle_needs_at` | 400 | 查人时没带 `@` |
+| `conv.not_found` | 404 | |
+| `conv.not_member` | 403 | 不是成员 |
+| `conv.not_admin` | 403 | 需要管理员 |
+| `conv.not_owner` | 403 | 需要群主 |
+| `conv.cannot_send` | 403 | 已退群或已解散 |
+| `conv.cannot_kick` | 403 | 不能踢这个人 |
+| `conv.cannot_dissolve` | 403 | 不能解散 |
+| `conv.cannot_invite` | 403 | 不能拉人 |
+| `conv.agent_cannot_own` | 403 | agent 不能当群主 |
+| `conv.agent_action_denied` | 403 | 该 agent 在此群被禁 |
+| `conv.already_member` | 409 | 已经在会话里 |
+| `conv.owner_must_transfer` | 409 | 群主退群前要转交 |
+| `conv.dissolved` | 409 | 会话已解散 |
+| `conv.invalid_direct` | 400 | 私聊成员数不对 |
+| `conv.invalid_group` | 400 | 群聊缺群名 |
+| `conv.group_full` | 400 | 群满 |
+| `msg.not_found` | 404 | |
+| `msg.invalid_segments` | 400 | 分段不合法 |
+| `msg.invalid_image` | 400 | 图片消息缺 file_id |
+| `msg.image_not_found` | 404 | 图片文件不存在 |
+| `msg.too_large` | 413 | 内容超限 |
+| `msg.duplicate_id` | 409 | 消息 ID 重复 |
+| `rich.invalid` | 400 | 富消息不合法 |
+| `rich.invalid_action` | 400 | 动作不合法 |
+| `rich.frozen` | 409 | 富消息已冻结 |
+| `file.not_found` | 404 | |
+| `file.unsupported_image` | 400 | 格式不支持或内容与类型不符 |
+| `file.too_large` | 413 | |
+| `pref.invalid_key` | 400 | |
+| `pref.invalid_value` | 400 | |
+| `pref.not_granted` | 403 | 用户没授权读偏好 |
+| `pref.grant_target_not_agent` | 403 | 只能授权给 agent |
+| `pref.grant_not_found` | 404 | |
+| `friend.cannot_self` | 400 | 不能加自己 |
+| `friend.message_too_long` | 400 | 附言超长 |
+| `friend.required` | 403 | 不是好友 |
+| `friend.not_recipient` | 403 | 不是申请接收方 |
+| `friend.not_sender` | 403 | 不是申请发起方 |
+| `friend.request_not_found` | 404 | |
+| `friend.already_friends` | 409 | 已经是好友 |
+| `friend.request_exists` | 409 | 申请已存在 |
+| `friend.request_not_pending` | 409 | 申请已处理过 |
+| `agent.quota_exceeded` | 409 | agent 数量超配额 |

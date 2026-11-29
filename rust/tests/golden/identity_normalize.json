@@ -1,0 +1,46 @@
+[
+  {
+    "input": "test",
+    "expected": "test"
+  },
+  {
+    "input": "Test",
+    "expected": "test"
+  },
+  {
+    "input": "  test  ",
+    "expected": "test"
+  },
+  {
+    "input": "@test",
+    "expected": "test"
+  },
+  {
+    "input": "@@test",
+    "expected": "test"
+  },
+  {
+    "input": " @Test ",
+    "expected": "test"
+  },
+  {
+    "input": "TEST_USER",
+    "expected": "test_user"
+  },
+  {
+    "input": "",
+    "expected": ""
+  },
+  {
+    "input": "@",
+    "expected": ""
+  },
+  {
+    "input": "中文名",
+    "expected": "中文名"
+  },
+  {
+    "input": "with space",
+    "expected": "with space"
+  }
+]

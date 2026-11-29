@@ -1,0 +1,262 @@
+[
+  {
+    "input": "<div class=\"card\"><p>hi</p></div>",
+    "ok": true,
+    "output": "<div class=\"card\"><p>hi</p></div>"
+  },
+  {
+    "input": "<p>hello</p>",
+    "ok": true,
+    "output": "<p>hello</p>"
+  },
+  {
+    "input": "hello",
+    "ok": true,
+    "output": "hello"
+  },
+  {
+    "input": "",
+    "ok": false,
+    "code": "rich.invalid"
+  },
+  {
+    "input": "   ",
+    "ok": false,
+    "code": "rich.invalid"
+  },
+  {
+    "input": "<div CLASS='Card'>hi</div>",
+    "ok": true,
+    "output": "<div class=\"Card\">hi</div>"
+  },
+  {
+    "input": "<div class=\"Card\">hi</div>",
+    "ok": true,
+    "output": "<div class=\"Card\">hi</div>"
+  },
+  {
+    "input": "<div class=Card>hi</div>",
+    "ok": true,
+    "output": "<div class=\"Card\">hi</div>"
+  },
+  {
+    "input": "<br>",
+    "ok": true,
+    "output": "<br>"
+  },
+  {
+    "input": "<br/>",
+    "ok": true,
+    "output": "<br>"
+  },
+  {
+    "input": "<br />",
+    "ok": true,
+    "output": "<br>"
+  },
+  {
+    "input": "<hr>",
+    "ok": true,
+    "output": "<hr>"
+  },
+  {
+    "input": "<hr/>",
+    "ok": true,
+    "output": "<hr>"
+  },
+  {
+    "input": "<div><span></span></div>",
+    "ok": true,
+    "output": "<div><span></span></div>"
+  },
+  {
+    "input": "<p>a & b</p>",
+    "ok": true,
+    "output": "<p>a &amp; b</p>"
+  },
+  {
+    "input": "<p>a &amp; b</p>",
+    "ok": true,
+    "output": "<p>a &amp; b</p>"
+  },
+  {
+    "input": "<p>1 < 2</p>",
+    "ok": true,
+    "output": "<p>1 &lt; 2</p>"
+  },
+  {
+    "input": "<p>1 &lt; 2</p>",
+    "ok": true,
+    "output": "<p>1 &lt; 2</p>"
+  },
+  {
+    "input": "<p>&nbsp;x</p>",
+    "ok": true,
+    "output": "<p>&nbsp;x</p>"
+  },
+  {
+    "input": "<p>&#39;quoted&#39;</p>",
+    "ok": true,
+    "output": "<p>&#39;quoted&#39;</p>"
+  },
+  {
+    "input": "<p>hi</p><!-- 注释 -->",
+    "ok": true,
+    "output": "<p>hi</p>"
+  },
+  {
+    "input": "<!-- 只有注释 -->",
+    "ok": false,
+    "code": "rich.invalid"
+  },
+  {
+    "input": "<p>a</p><script>alert(1)</script><p>b</p>",
+    "ok": true,
+    "output": "<p>a</p><p>b</p>"
+  },
+  {
+    "input": "<style>p{color:red}</style><p>x</p>",
+    "ok": true,
+    "output": "<p>x</p>"
+  },
+  {
+    "input": "<script>alert(1)</script>",
+    "ok": false,
+    "code": "rich.invalid"
+  },
+  {
+    "input": "<div onclick=\"alert(1)\">x</div>",
+    "ok": true,
+    "output": "<div>x</div>"
+  },
+  {
+    "input": "<div ONMOUSEOVER=\"x()\">x</div>",
+    "ok": true,
+    "output": "<div>x</div>"
+  },
+  {
+    "input": "<iframe src='x'></iframe><p>ok</p>",
+    "ok": true,
+    "output": "<p>ok</p>"
+  },
+  {
+    "input": "<form action='http://evil.com'><input></form><p>ok</p>",
+    "ok": true,
+    "output": "<p>ok</p>"
+  },
+  {
+    "input": "<svg onload='alert(1)'></svg><p>ok</p>",
+    "ok": true,
+    "output": "<p>ok</p>"
+  },
+  {
+    "input": "<img src=x onerror=alert(1)>",
+    "ok": false,
+    "code": "rich.invalid"
+  },
+  {
+    "input": "<pf-checklist action=\"toggle\"><div data-pf-id=\"t1\">a</div></pf-checklist>",
+    "ok": true,
+    "output": "<pf-checklist action=\"toggle\"><div data-pf-id=\"t1\">a</div></pf-checklist>"
+  },
+  {
+    "input": "<pf-button action=\"go\" variant=\"primary\">按钮</pf-button>",
+    "ok": true,
+    "output": "<pf-button action=\"go\" variant=\"primary\">按钮</pf-button>"
+  },
+  {
+    "input": "<pf-input name=\"a\" placeholder=\"b\" type=\"text\"></pf-input>",
+    "ok": true,
+    "output": "<pf-input name=\"a\" placeholder=\"b\" type=\"text\"></pf-input>"
+  },
+  {
+    "input": "<pf-tabs active=\"0\"><pf-tab label=\"A\">x</pf-tab></pf-tabs>",
+    "ok": true,
+    "output": "<pf-tabs active=\"0\"><pf-tab label=\"A\">x</pf-tab></pf-tabs>"
+  },
+  {
+    "input": "<pf-progress value=\"3\" max=\"5\" label=\"3/5\"></pf-progress>",
+    "ok": true,
+    "output": "<pf-progress value=\"3\" max=\"5\" label=\"3/5\"></pf-progress>"
+  },
+  {
+    "input": "<pf-image data-src=\"/files/x.png\" alt=\"图\"></pf-image>",
+    "ok": true,
+    "output": "<pf-image data-src=\"/files/x.png\" alt=\"图\"></pf-image>"
+  },
+  {
+    "input": "<pf-chart kind=\"bar\"><li data-label=\"a\" data-value=\"1\"></li></pf-chart>",
+    "ok": true,
+    "output": "<pf-chart kind=\"bar\"><li data-label=\"a\" data-value=\"1\"></li></pf-chart>"
+  },
+  {
+    "input": "<div><p><strong>bold</strong> text</p></div>",
+    "ok": true,
+    "output": "<div><p><strong>bold</strong> text</p></div>"
+  },
+  {
+    "input": "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>",
+    "ok": true,
+    "output": "<table><thead><tr><th>a</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>"
+  },
+  {
+    "input": "<ul><li>one</li><li>two</li></ul>",
+    "ok": true,
+    "output": "<ul><li>one</li><li>two</li></ul>"
+  },
+  {
+    "input": "<DIV>A</DIV>",
+    "ok": true,
+    "output": "<div>A</div>"
+  },
+  {
+    "input": "<Table><TR><TD>x</TD></TR></Table>",
+    "ok": true,
+    "output": "<table><tbody><tr><td>x</td></tr></tbody></table>"
+  },
+  {
+    "input": "<div><p>unclosed",
+    "ok": true,
+    "output": "<div><p>unclosed</p></div>"
+  },
+  {
+    "input": "<p>a</div></p>",
+    "ok": true,
+    "output": "<p>a</p>"
+  },
+  {
+    "input": "<div><div><div>deep</div>",
+    "ok": true,
+    "output": "<div><div><div>deep</div></div></div>"
+  },
+  {
+    "input": "<p>a<p>b",
+    "ok": true,
+    "output": "<p>a</p><p>b</p>"
+  },
+  {
+    "input": "<div id=\"a\" class=\"b\">x</div>",
+    "ok": true,
+    "output": "<div class=\"b\">x</div>"
+  },
+  {
+    "input": "<div class=\"b\" id=\"a\">x</div>",
+    "ok": true,
+    "output": "<div class=\"b\">x</div>"
+  },
+  {
+    "input": "<div class=\"a\" class=\"b\">x</div>",
+    "ok": true,
+    "output": "<div class=\"a\">x</div>"
+  },
+  {
+    "input": "<div class=\"\">x</div>",
+    "ok": true,
+    "output": "<div class=\"\">x</div>"
+  },
+  {
+    "input": "<div class>x</div>",
+    "ok": true,
+    "output": "<div class=\"\">x</div>"
+  }
+]

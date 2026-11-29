@@ -1,0 +1,82 @@
+[
+  {
+    "input": "style.pf_vars",
+    "ok": true,
+    "result": "style.pf_vars"
+  },
+  {
+    "input": "layout.density",
+    "ok": true,
+    "result": "layout.density"
+  },
+  {
+    "input": "chart.palette",
+    "ok": true,
+    "result": "chart.palette"
+  },
+  {
+    "input": "report.period",
+    "ok": true,
+    "result": "report.period"
+  },
+  {
+    "input": "theme.dark",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "foo",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "Style.x",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "1style.x",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "style.x ",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "style x",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "style.中文",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "style",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "style.x\n",
+    "ok": true,
+    "result": "style.x\n"
+  },
+  {
+    "input": "style.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": true,
+    "result": "style.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "input": "style.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": false,
+    "code": "pref.invalid_key"
+  },
+  {
+    "input": "",
+    "ok": false,
+    "code": "pref.invalid_key"
+  }
+]

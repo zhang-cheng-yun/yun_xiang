@@ -1,0 +1,42 @@
+[
+  {
+    "input": null,
+    "ok": true,
+    "result": null
+  },
+  {
+    "input": "",
+    "ok": true,
+    "result": null
+  },
+  {
+    "input": "   ",
+    "ok": true,
+    "result": null
+  },
+  {
+    "input": "你好",
+    "ok": true,
+    "result": "你好"
+  },
+  {
+    "input": "  你好  ",
+    "ok": true,
+    "result": "你好"
+  },
+  {
+    "input": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+    "ok": true,
+    "result": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中"
+  },
+  {
+    "input": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+    "ok": false,
+    "code": "friend.message_too_long"
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": false,
+    "code": "friend.message_too_long"
+  }
+]

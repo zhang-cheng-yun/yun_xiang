@@ -1,0 +1,4 @@
+/target
+/tests/fixtures/*.db
+/tests/fixtures/*.db-wal
+/tests/fixtures/*.db-shm

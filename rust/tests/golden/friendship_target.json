@@ -1,0 +1,24 @@
+[
+  {
+    "from": "u1",
+    "to": "u1",
+    "ok": false,
+    "code": "friend.cannot_self"
+  },
+  {
+    "from": "u1",
+    "to": "u2",
+    "ok": true
+  },
+  {
+    "from": "",
+    "to": "",
+    "ok": false,
+    "code": "friend.cannot_self"
+  },
+  {
+    "from": "a",
+    "to": "b",
+    "ok": true
+  }
+]

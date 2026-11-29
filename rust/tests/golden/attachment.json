@@ -1,0 +1,178 @@
+[
+  {
+    "filename": "a.png",
+    "content_type": "image/png",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/png"
+  },
+  {
+    "filename": "a.jpg",
+    "content_type": "image/jpeg",
+    "head_hex": "ffd8ffe0000000000000000000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/jpeg"
+  },
+  {
+    "filename": "a.gif",
+    "content_type": "image/gif",
+    "head_hex": "47494638376100000000000000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/gif"
+  },
+  {
+    "filename": "a.gif",
+    "content_type": "image/gif",
+    "head_hex": "47494638396100000000000000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/gif"
+  },
+  {
+    "filename": "a.webp",
+    "content_type": "image/webp",
+    "head_hex": "52494646000000005745425000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/webp"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "image/png; charset=utf-8",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/png"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "IMAGE/PNG",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/png"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "  image/png  ",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": true,
+    "result": "image/png"
+  },
+  {
+    "filename": "a.svg",
+    "content_type": "image/svg+xml",
+    "head_hex": "3c7376673e0000000000000000000000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "a.html",
+    "content_type": "text/html",
+    "head_hex": "3c21444f43545950452068746d6c3e0000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "a.bin",
+    "content_type": "application/octet-stream",
+    "head_hex": "00000000000000000000000000000000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "   ",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "fake.png",
+    "content_type": "image/png",
+    "head_hex": "3c21444f43545950452068746d6c3e0000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "fake.jpg",
+    "content_type": "image/jpeg",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "fake.png",
+    "content_type": "image/png",
+    "head_hex": "89504e47",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "fake.webp",
+    "content_type": "image/webp",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "fake.webp",
+    "content_type": "image/webp",
+    "head_hex": "524946460000000000000000",
+    "size": 1024,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "empty.png",
+    "content_type": "image/png",
+    "head_hex": "",
+    "size": 0,
+    "ok": false,
+    "code": "file.unsupported_image"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "image/png",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 52428800,
+    "ok": true,
+    "result": "image/png"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "image/png",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 52428801,
+    "ok": false,
+    "code": "file.too_large"
+  },
+  {
+    "filename": "a.png",
+    "content_type": "image/png",
+    "head_hex": "89504e470d0a1a0a0000000000000000",
+    "size": 1,
+    "ok": true,
+    "result": "image/png"
+  }
+]

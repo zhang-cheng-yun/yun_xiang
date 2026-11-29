@@ -1,0 +1,264 @@
+[
+  {
+    "action_type": "toggle_item",
+    "payload": {
+      "item_id": "t1",
+      "value": true
+    },
+    "current": null,
+    "ok": true,
+    "values": {
+      "t1": true
+    }
+  },
+  {
+    "action_type": "toggle_item",
+    "payload": {
+      "item_id": "t1",
+      "value": false
+    },
+    "current": {
+      "values": {
+        "t1": true,
+        "t2": true
+      }
+    },
+    "ok": true,
+    "values": {
+      "t1": false,
+      "t2": true
+    }
+  },
+  {
+    "action_type": "toggle_item",
+    "payload": {
+      "item_id": "t1",
+      "value": 1
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "toggle_item",
+    "payload": {
+      "item_id": "t1"
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "toggle_item",
+    "payload": {
+      "value": true
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "toggle_item",
+    "payload": {
+      "item_id": "",
+      "value": true
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "text_input",
+    "payload": {
+      "field": "f",
+      "value": "hi"
+    },
+    "current": null,
+    "ok": true,
+    "values": {
+      "f": "hi"
+    }
+  },
+  {
+    "action_type": "text_input",
+    "payload": {
+      "field": "f",
+      "value": ""
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "text_input",
+    "payload": {
+      "field": "f"
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "text_input",
+    "payload": {
+      "field": "",
+      "value": "x"
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "select_option",
+    "payload": {
+      "field": "f",
+      "selected": [
+        "a",
+        "b"
+      ]
+    },
+    "current": null,
+    "ok": true,
+    "values": {
+      "f": [
+        "a",
+        "b"
+      ]
+    }
+  },
+  {
+    "action_type": "select_option",
+    "payload": {
+      "field": "f",
+      "selected": []
+    },
+    "current": null,
+    "ok": true,
+    "values": {
+      "f": []
+    }
+  },
+  {
+    "action_type": "select_option",
+    "payload": {
+      "field": "f",
+      "selected": [
+        1,
+        2
+      ]
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "select_option",
+    "payload": {
+      "field": "f",
+      "selected": [
+        null
+      ]
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "select_option",
+    "payload": {
+      "field": "f",
+      "selected": "nope"
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "form_submit",
+    "payload": {
+      "form_id": "fm",
+      "fields": {
+        "a": 1,
+        "b": "x"
+      }
+    },
+    "current": null,
+    "ok": true,
+    "values": {
+      "fm": {
+        "a": 1,
+        "b": "x"
+      }
+    }
+  },
+  {
+    "action_type": "form_submit",
+    "payload": {
+      "form_id": "fm",
+      "fields": {}
+    },
+    "current": null,
+    "ok": true,
+    "values": {
+      "fm": {}
+    }
+  },
+  {
+    "action_type": "form_submit",
+    "payload": {
+      "form_id": "fm"
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "form_submit",
+    "payload": {
+      "form_id": "fm",
+      "fields": [
+        1,
+        2
+      ]
+    },
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "button_click",
+    "payload": {
+      "id": "b1"
+    },
+    "current": null,
+    "ok": true,
+    "values": {}
+  },
+  {
+    "action_type": "button_click",
+    "payload": {},
+    "current": {
+      "values": {
+        "keep": true
+      }
+    },
+    "ok": true,
+    "values": {
+      "keep": true
+    }
+  },
+  {
+    "action_type": "wat",
+    "payload": {},
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  },
+  {
+    "action_type": "",
+    "payload": {},
+    "current": null,
+    "ok": false,
+    "code": "rich.invalid_action"
+  }
+]

@@ -1,0 +1,43 @@
+[
+  {
+    "input": "Test",
+    "ok": true
+  },
+  {
+    "input": "张三",
+    "ok": true
+  },
+  {
+    "input": "",
+    "ok": false,
+    "code": "auth.invalid_display_name"
+  },
+  {
+    "input": "   ",
+    "ok": false,
+    "code": "auth.invalid_display_name"
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": true
+  },
+  {
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": false,
+    "code": "auth.invalid_display_name"
+  },
+  {
+    "input": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+    "ok": true
+  },
+  {
+    "input": "中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中中",
+    "ok": false,
+    "code": "auth.invalid_display_name"
+  },
+  {
+    "input": " aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "ok": false,
+    "code": "auth.invalid_display_name"
+  }
+]

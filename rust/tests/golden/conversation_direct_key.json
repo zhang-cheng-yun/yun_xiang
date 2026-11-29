@@ -1,0 +1,22 @@
+[
+  {
+    "first": "01AAA",
+    "second": "01BBB",
+    "expected": "01AAA|01BBB"
+  },
+  {
+    "first": "01BBB",
+    "second": "01AAA",
+    "expected": "01AAA|01BBB"
+  },
+  {
+    "first": "01AAA",
+    "second": "01AAA",
+    "expected": "01AAA|01AAA"
+  },
+  {
+    "first": "01M80RWN",
+    "second": "01M80RPJ",
+    "expected": "01M80RPJ|01M80RWN"
+  }
+]

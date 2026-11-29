@@ -1,0 +1,27 @@
+[package]
+name = "chat-adapter-http"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "HTTP 接入（axum）。"
+
+[dependencies]
+chat-common = { workspace = true }
+chat-domain = { workspace = true }
+chat-capability = { workspace = true }
+chat-application = { workspace = true }
+async-trait = "0.1"
+tokio = { workspace = true }
+axum = { workspace = true }
+tower-http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+percent-encoding = "2"
+uuid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+reqwest = { workspace = true }
+chat-store-sqlite = { workspace = true }

@@ -1,0 +1,24 @@
+[package]
+name = "chat-adapter-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "`chat` 命令行工具。AI 的主通道。"
+
+[dependencies]
+chat-common = { workspace = true }
+chat-domain = { workspace = true }
+clap = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+percent-encoding = "2"
+tokio-tungstenite = { workspace = true }
+futures-util = { workspace = true }
+base64 = { workspace = true }
+
+[[bin]]
+name = "chat"
+path = "src/main.rs"

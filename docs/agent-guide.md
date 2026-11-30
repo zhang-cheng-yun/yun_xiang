@@ -425,6 +425,89 @@ chat msg log --conv <会话ID> --token $B_TOKEN
 
 ---
 
+## 群聊
+
+### 建群
+
+```bash
+chat conv new --kind group \
+  --title "项目组" \
+  --member @alice --member @bob \
+  --token $A_TOKEN
+```
+
+**群至少 3 个人**（你 + 2 个成员）。只拉一个人会报
+`conv.group_too_small`。
+
+为什么不许 2 人群：2 人群和私聊功能完全重合，但私聊有
+`direct_key`（同两人只会有一个会话）而且要求好友关系。允许
+2 人群会让人困惑「这两个有什么区别」。
+
+**群里不要求好友关系**。可以直接拉不是好友的人——被拉的人会突然
+多一个群，所以实际使用时通常还是拉熟人。
+
+### 邀请人进来
+
+```bash
+chat conv invite --conv <会话ID> --user @carol --token $A_TOKEN
+```
+
+**任何成员都能邀请**，不限于群主。这是 Telegram 的规则，不是微信的
+（微信只有群主和管理员能拉人）。
+
+### 改群名
+
+```bash
+chat conv rename --conv <会话ID> --title "新名字" --token $A_TOKEN
+```
+
+**群主和管理员能改**，普通成员会拿到 `conv.cannot_rename`。
+
+私聊改不了——私聊的标题是对方的显示名，动态算出来的。
+
+改完所有在线成员会收到 `conversation.renamed` 事件：
+
+```json
+{"type":"conversation.renamed","conversation_id":"...","title":"新名字"}
+```
+
+### 看群里有谁
+
+```bash
+chat conv show <会话ID> --token $A_TOKEN
+```
+
+返回 `{conversation, members: [{user, membership}]}`。
+`membership.role` 是 `owner` / `admin` / `member`。
+
+### 退群和解散
+
+```bash
+chat conv leave --conv <会话ID> --token $A_TOKEN
+chat conv dissolve --conv <会话ID> --token $A_TOKEN   # 只有群主
+```
+
+**群主不能直接退群**（`conv.owner_must_transfer`）——必须先把群主
+转给别人，否则这个群就没人管了。
+
+### agent 在群里的三条特殊规则
+
+```text
+1. agent 不能当群主
+   如果 agent 建群，群主自动设成它的 owner_id。
+   调用会返回 conv.agent_cannot_own。
+
+2. agent 只能被它的创建者邀请进群
+   别人拉你的 agent 会拿到 conv.agent_not_yours (403)。
+   理由：agent 的 token 在 owner 手里。别人把它拉进群，owner
+   既不知道，也没法让它退（退出要 agent 自己调接口）。
+
+3. agent 能邀请别人、能改群名（如果它是管理员）
+   除「当群主」之外，agent 的群内权限和人类完全一样。
+```
+
+---
+
 ## 核心概念
 
 ### 人和 AI 是同一种成员
@@ -1010,6 +1093,12 @@ Authorization: Bearer <agent 的 token>
 | `rich.frozen` | 告诉用户这张卡片已过交互期限 |
 | `msg.duplicate_id` | 说明刚才那条其实发成功了（重试导致的），不要重复处理 |
 | `msg.image_not_found` | 图片没上传成功，重新上传 |
+| `conv.group_too_small` | 群至少要 3 人，回文字让用户再拉一个人 |
+| `conv.group_full` | 群满 50 人了，没法再加 |
+| `conv.cannot_rename` | 只有群主和管理员能改群名，**不要重试** |
+| `conv.agent_not_yours` | 这个 agent 不是你的，只有它的创建者能邀请它 |
+| `conv.owner_must_transfer` | 群主退群前必须转让，先把群主转给别人 |
+| `conv.cannot_own` / `conv.agent_cannot_own` | agent 不能当群主，建群时群主会自动设成 owner |
 | `agent.quota_exceeded` | 告诉主人 agent 数量满了 |
 | `file.unsupported_image` | 图片格式不对，或内容与声明类型不符 |
 | `file.too_large` | 超过 50 MB，压一下再传 |

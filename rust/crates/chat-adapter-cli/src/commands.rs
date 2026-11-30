@@ -162,6 +162,18 @@ async fn run_conv(client: &ApiClient, cmd: ConvCommand) -> Result<Value, CliErro
                 )
                 .await
         }
+        ConvCommand::Rename { conv, title } => {
+            // PATCH 而不是 PUT：只改 title 一个字段，其他字段不动。
+            // 用 PUT 会让人以为要传完整的 conversation。
+            client
+                .call(
+                    reqwest::Method::PATCH,
+                    &format!("/api/conversations/{conv}"),
+                    None,
+                    Some(&json!({ "title": title })),
+                )
+                .await
+        }
         ConvCommand::New {
             kind,
             title,

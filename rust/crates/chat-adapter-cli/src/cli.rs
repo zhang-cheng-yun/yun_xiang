@@ -177,6 +177,15 @@ pub enum ConvCommand {
         #[arg(long)]
         conv: String,
     },
+    /// 改群名（群主或管理员）
+    Rename {
+        /// 会话 ID
+        #[arg(long)]
+        conv: String,
+        /// 新群名（最长 50 个字符）
+        #[arg(long)]
+        title: String,
+    },
 }
 
 #[derive(Subcommand)]

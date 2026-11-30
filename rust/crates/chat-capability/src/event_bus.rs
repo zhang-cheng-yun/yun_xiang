@@ -65,6 +65,16 @@ pub enum Event {
         conversation_id: ConversationId,
         member_ids: Vec<UserId>,
     },
+    /// 群名被改了。
+    ///
+    /// 为什么单独一个事件而不是复用别的事件：群名是会话列表和聊天页
+    /// 顶栏上一直显示的东西，改完要让所有在线成员立刻看到新名字。
+    /// 不发事件的话，其他人得等下次刷新会话列表才知道。
+    ConversationRenamed {
+        conversation_id: ConversationId,
+        member_ids: Vec<UserId>,
+        title: String,
+    },
     TypingStarted {
         conversation_id: ConversationId,
         member_ids: Vec<UserId>,
@@ -113,6 +123,7 @@ impl Event {
             Self::MemberJoined { .. } => "member.joined",
             Self::MemberLeft { .. } => "member.left",
             Self::ConversationDissolved { .. } => "conversation.dissolved",
+            Self::ConversationRenamed { .. } => "conversation.renamed",
             Self::TypingStarted { .. } => "typing",
             Self::ReadUpdated { .. } => "read.updated",
             Self::FriendRequestReceived { .. } => "friend.request_received",

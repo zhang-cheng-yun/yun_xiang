@@ -13,7 +13,7 @@ use std::sync::Arc;
 use chat_application::attachment::UploadImage;
 use chat_application::conversation::{
     CreateConversation, DissolveConversation, GetConversation, InviteMember, KickMember,
-    LeaveConversation, ListConversations, SetRole,
+    LeaveConversation, ListConversations, RenameConversation, SetRole,
 };
 use chat_application::friendship::{
     AcceptFriendRequest, ListFriends, ListIncomingRequests, ListOutgoingRequests,
@@ -83,6 +83,7 @@ pub struct AppDeps {
     pub leave_conversation: Arc<LeaveConversation>,
     pub kick_member: Arc<KickMember>,
     pub dissolve_conversation: Arc<DissolveConversation>,
+    pub rename_conversation: Arc<RenameConversation>,
     pub set_role: Arc<SetRole>,
 
     pub send_message: Arc<SendMessage>,

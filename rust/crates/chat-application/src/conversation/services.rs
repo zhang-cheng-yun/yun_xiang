@@ -18,11 +18,11 @@ use chat_capability::{
 use chat_common::error_codes::{conv, friend, user};
 use chat_common::errors::{AppError, Result};
 use chat_domain::conversation::permissions::{
-    can_dissolve, can_invite, can_kick, can_read, can_set_role, direct_key_for,
+    can_dissolve, can_invite, can_kick, can_read, can_rename, can_set_role, direct_key_for,
 };
 use chat_domain::conversation::{
     Conversation, ConversationKind, HistoryVisibility, MemberRole, Membership, Visibility,
-    DEFAULT_RICH_FREEZE_SECONDS, MAX_GROUP_MEMBERS,
+    DEFAULT_RICH_FREEZE_SECONDS, MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS,
 };
 use chat_domain::identity::{User, UserKind};
 use chat_domain::messaging::Message;
@@ -214,6 +214,18 @@ impl CreateConversation {
             .iter()
             .filter(|uid| **uid != actor.id && seen.insert((*uid).clone()))
             .collect();
+
+        if others.len() + 1 < MIN_GROUP_MEMBERS {
+            return Err(AppError::validation(
+                conv::GROUP_TOO_SMALL,
+                format!(
+                    "群至少要有 {MIN_GROUP_MEMBERS} 个人（你现在是 1 + {} 个）",
+                    others.len()
+                ),
+            )
+            .with_details("min", MIN_GROUP_MEMBERS)
+            .with_details("got", others.len() + 1));
+        }
 
         if others.len() + 1 > MAX_GROUP_MEMBERS {
             return Err(AppError::validation(
@@ -569,9 +581,84 @@ impl DissolveConversation {
     }
 }
 
+/// 改群名。
+///
+/// ## 谁能改
+///
+/// 群主和管理员。规则在 `can_rename` 里，注释也写在那儿。
+///
+/// ## 为什么不能改私聊
+///
+/// 私聊没有「名字」这个字段——它的标题是对方的 `display_name`，
+/// 每次读取时动态算出来（见会话列表的 `display_title`）。所以
+/// `can_rename` 直接对私聊返回 false。
+///
+/// ## 改完怎么让别人看到
+///
+/// 发 `ConversationRenamed` 事件，所有在线成员会收到
+/// `{"type":"conversation.renamed","conversation_id":"...","title":"新名字"}`
+/// 客户端据此更新顶栏和列表，不用等下次刷新。
+pub struct RenameConversation {
+    convs: Arc<dyn ConversationStore>,
+    events: Arc<dyn EventBus>,
+}
+
+impl RenameConversation {
+    pub fn new(convs: Arc<dyn ConversationStore>, events: Arc<dyn EventBus>) -> Self {
+        Self { convs, events }
+    }
+
+    pub async fn execute(
+        &self,
+        actor_id: &UserId,
+        conversation_id: &ConversationId,
+        new_title: &str,
+    ) -> Result<Conversation> {
+        let mut conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
+        let actor = self.convs.get_membership(conversation_id, actor_id).await?;
+
+        if !can_rename(actor.as_ref(), &conversation) {
+            return Err(AppError::forbidden(
+                conv::CANNOT_RENAME,
+                "只有群主和管理员能改群名",
+            ));
+        }
+
+        let clean = new_title.trim();
+        if clean.is_empty() {
+            return Err(AppError::validation(conv::INVALID_GROUP, "群名不能为空"));
+        }
+        // 字符数，不是字节数——「测试群」是 3 个字符、9 个字节
+        if clean.chars().count() > TITLE_MAX {
+            return Err(AppError::validation(
+                conv::INVALID_GROUP,
+                format!("群名最长 {TITLE_MAX} 个字符"),
+            ));
+        }
+
+        // 名字没变就不写库、不发事件。
+        // 避免客户端重复提交时产生无意义的事件风暴。
+        if conversation.title.as_deref() == Some(clean) {
+            return Ok(conversation);
+        }
+
+        conversation.title = Some(clean.to_string());
+        self.convs.update(&conversation).await?;
+
+        self.events.publish(Event::ConversationRenamed {
+            conversation_id: conversation_id.clone(),
+            member_ids: active_member_ids(self.convs.as_ref(), conversation_id).await?,
+            title: clean.to_string(),
+        });
+
+        Ok(conversation)
+    }
+}
+
 pub struct SetRole {
     convs: Arc<dyn ConversationStore>,
 }
+
 
 impl SetRole {
     pub fn new(convs: Arc<dyn ConversationStore>) -> Self {

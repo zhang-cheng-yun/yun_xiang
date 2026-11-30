@@ -11,7 +11,7 @@ use chat_adapter_http::deps::AppDeps;
 use chat_application::attachment::UploadImage;
 use chat_application::conversation::{
     CreateConversation, DissolveConversation, GetConversation, InviteMember, KickMember,
-    LeaveConversation, ListConversations, SetRole,
+    LeaveConversation, ListConversations, RenameConversation, SetRole,
 };
 use chat_application::friendship::{
     AcceptFriendRequest, ListFriends, ListIncomingRequests, ListOutgoingRequests,
@@ -172,6 +172,10 @@ pub async fn build(config: Config) -> Result<Container> {
         dissolve_conversation: Arc::new(DissolveConversation::new(
             conversations.clone(),
             clock.clone(),
+            events.clone(),
+        )),
+        rename_conversation: Arc::new(RenameConversation::new(
+            conversations.clone(),
             events.clone(),
         )),
         set_role: Arc::new(SetRole::new(conversations.clone())),

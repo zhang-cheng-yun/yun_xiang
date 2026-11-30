@@ -41,6 +41,10 @@ pub mod conv {
     pub const CANNOT_SEND: &str = "conv.cannot_send";
     pub const CANNOT_KICK: &str = "conv.cannot_kick";
     pub const CANNOT_DISSOLVE: &str = "conv.cannot_dissolve";
+
+    /// 不能改群名（不是群主或管理员，或者会话是私聊）。
+    pub const CANNOT_RENAME: &str = "conv.cannot_rename";
+
     pub const CANNOT_INVITE: &str = "conv.cannot_invite";
     pub const AGENT_CANNOT_OWN: &str = "conv.agent_cannot_own";
     pub const AGENT_ACTION_DENIED: &str = "conv.agent_action_denied";
@@ -60,6 +64,14 @@ pub mod conv {
     pub const ALREADY_MEMBER: &str = "conv.already_member";
     pub const OWNER_MUST_TRANSFER: &str = "conv.owner_must_transfer";
     pub const GROUP_FULL: &str = "conv.group_full";
+
+    /// 建群时人数不够。
+    ///
+    /// 单独一个码而不是复用 `invalid_group`，因为两者的提示完全不同：
+    /// - `invalid_group`：「群聊必须有名字」
+    /// - `group_too_small`：「群至少要有 3 个人」
+    pub const GROUP_TOO_SMALL: &str = "conv.group_too_small";
+
     pub const INVALID_ROLE: &str = "conv.invalid_role";
     pub const DISSOLVED: &str = "conv.dissolved";
     pub const NOT_FOUND: &str = "conv.not_found";

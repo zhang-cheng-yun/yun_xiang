@@ -24,6 +24,16 @@ pub fn event_to_payload(event: &Event, inline_image: Option<String>) -> Option<V
             "message": message_to_json(message, None, inline_image),
         })),
 
+        Event::ConversationRenamed {
+            conversation_id,
+            title,
+            ..
+        } => Some(json!({
+            "type": "conversation.renamed",
+            "conversation_id": conversation_id.as_str(),
+            "title": title,
+        })),
+
         Event::MessageStateChanged {
             conversation_id,
             message_id,
@@ -149,6 +159,7 @@ pub fn recipients(event: &Event) -> &[chat_domain::shared::UserId] {
         | Event::MemberJoined { member_ids, .. }
         | Event::MemberLeft { member_ids, .. }
         | Event::ConversationDissolved { member_ids, .. }
+        | Event::ConversationRenamed { member_ids, .. }
         | Event::TypingStarted { member_ids, .. }
         | Event::ReadUpdated { member_ids, .. } => member_ids,
         Event::FriendRequestReceived { recipient_ids, .. }

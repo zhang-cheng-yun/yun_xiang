@@ -7,7 +7,7 @@
 //! （同层模块互不依赖）。需要用户信息的地方（比如「agent 不能当群主」）
 //! 由应用层先算好，再传 `UserId` 进来。
 
-use crate::conversation::models::{Conversation, MemberRole, Membership};
+use crate::conversation::models::{Conversation, ConversationKind, MemberRole, Membership};
 use crate::shared::UserId;
 
 pub fn role_rank(role: MemberRole) -> u8 {
@@ -127,6 +127,36 @@ pub fn can_configure_agent(
 pub fn can_dissolve(actor: Option<&Membership>, conversation: &Conversation) -> bool {
     match actor {
         Some(m) => m.is_active() && m.role == MemberRole::Owner && !conversation.is_dissolved(),
+        None => false,
+    }
+}
+
+/// 能不能改群名。
+///
+/// ## 谁能改
+///
+/// **群主和管理员**。普通成员不行。
+///
+/// ## 为什么不是所有人都能改
+///
+/// 微信是所有人都能改群名——这在熟人小群里没问题，但群一大就会有人
+/// 乱改（改成广告、改成和内容无关的名字）。群主/管理员是「对这个群
+/// 负责的人」，让他们管名字是合理的责任划分。
+///
+/// 想改成「所有人都能改」的话，把这个函数改成 `can_send` 的判断即可。
+///
+/// ## 私聊不能改
+///
+/// 私聊的「标题」是对方的显示名，动态算出来的（见 `display_title`），
+/// 不存在「改私聊名字」这回事。
+pub fn can_rename(actor: Option<&Membership>, conversation: &Conversation) -> bool {
+    match actor {
+        Some(m) => {
+            m.is_active()
+                && conversation.kind == ConversationKind::Group
+                && !conversation.is_dissolved()
+                && is_at_least(m.role, MemberRole::Admin)
+        }
         None => false,
     }
 }

@@ -5,5 +5,5 @@ pub mod permissions;
 
 pub use models::{
     Conversation, ConversationKind, HistoryVisibility, MemberRole, Membership, Visibility,
-    DEFAULT_RICH_FREEZE_SECONDS, MAX_GROUP_MEMBERS,
+    DEFAULT_RICH_FREEZE_SECONDS, MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS,
 };

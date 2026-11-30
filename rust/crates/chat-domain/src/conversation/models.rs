@@ -74,6 +74,24 @@ pub const DEFAULT_RICH_FREEZE_SECONDS: u64 = 604_800;
 /// 群成员上限（含群主）。50 人以内的扇出可以全放在内存里。
 pub const MAX_GROUP_MEMBERS: usize = 50;
 
+/// 群成员下限（含群主）。
+///
+/// ## 为什么是 3 而不是 2
+///
+/// 3 个人才是「群」——有一个第三方在，成员之间的发言才有意义。
+///
+/// 2 个人的群和私聊在功能上完全重合，但少了几样东西：
+/// - 私聊有 `direct_key`，同两个人只会有一个会话；2 人群可以建无数个
+/// - 私聊要求好友关系，2 人群不要求
+///
+/// 允许 2 人群会让用户困惑「这两个有什么区别」。要两人对话就用私聊。
+///
+/// ## 为什么不是更严格
+///
+/// 有人会用「3 人群」做小圈子（家庭、项目组），3 是最小的有意义规模。
+pub const MIN_GROUP_MEMBERS: usize = 3;
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conversation {
     pub id: ConversationId,

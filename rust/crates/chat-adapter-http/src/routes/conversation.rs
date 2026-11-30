@@ -19,7 +19,7 @@ type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 pub fn router() -> Router<AppDeps> {
     Router::new()
         .route("/api/conversations", get(list).post(create))
-        .route("/api/conversations/:id", get(detail))
+        .route("/api/conversations/:id", get(detail).patch(rename))
         .route("/api/conversations/:id/members", post(invite))
         .route(
             "/api/conversations/:id/members/:user_id",
@@ -197,6 +197,34 @@ async fn dissolve(
         .await
     {
         Ok(()) => Ok(Json(json!({ "ok": true }))),
+        Err(e) => Err(into_response(e)),
+    }
+}
+
+#[derive(Deserialize)]
+struct RenameBody {
+    title: String,
+}
+
+/// 改群名。群主和管理员能调。
+async fn rename(
+    State(deps): State<AppDeps>,
+    authed: Authed,
+    Path(conversation_id): Path<String>,
+    Json(body): Json<RenameBody>,
+) -> ApiResult {
+    match deps
+        .rename_conversation
+        .execute(
+            &authed.claims.user_id,
+            &ConversationId::new(conversation_id),
+            &body.title,
+        )
+        .await
+    {
+        Ok(conversation) => Ok(Json(json!({
+            "conversation": conversation_to_json(&conversation),
+        }))),
         Err(e) => Err(into_response(e)),
     }
 }

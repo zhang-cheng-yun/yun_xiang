@@ -639,7 +639,7 @@ Authorization: Bearer <owner 的 token>
 |---|---|---|
 | `conv.invalid_direct` | 400 | 私聊必须且只能一个对方 |
 | `conv.invalid_group` | 400 | 群聊缺群名 |
-| `conv.group_full` | 400 | 超过 50 人 |
+| `conv.group_full` | 400 | 超过 50 人（`MAX_GROUP_MEMBERS`） |
 | `friend.required` | 403 | 不是好友，不能新建私聊 |
 | `conv.agent_cannot_own` | 403 | agent 不能当群主 |
 
@@ -676,7 +676,7 @@ Authorization: Bearer <owner 的 token>
 | code | HTTP | 说明 |
 |---|---|---|
 | `conv.already_member` | 409 | 这个人已经在会话里 |
-| `conv.group_full` | 400 | 群人数上限（默认 500） |
+| `conv.group_full` | 400 | 群人数上限（50 人） |
 | `conv.cannot_invite` | 403 | 你在会话里的角色不够 |
 | `conv.agent_not_yours` | 403 | **要邀请的是 agent，但你不是它的创建者** |
 | `user.not_found` | 404 | 目标不存在或已删除 |

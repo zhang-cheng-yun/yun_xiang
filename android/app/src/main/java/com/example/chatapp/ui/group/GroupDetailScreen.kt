@@ -1,0 +1,710 @@
+package com.example.chatapp.ui.group
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.UserAvatar
+
+/**
+ * 群详情页。
+ *
+ * ## 布局
+ *
+ * ```text
+ * ┌────────────────────────────────┐
+ * │ ← 群详情                        │
+ * ├────────────────────────────────┤
+ * │ 群名  测试群              [改]  │
+ * │ 成员  3 人                      │
+ * ├────────────────────────────────┤
+ * │ 群成员 (3)                      │
+ * │  ◯ 小明    群主                 │
+ * │  ◯ 小红    管理员        [⋯]    │
+ * │  ◯ 群助手  成员          [⋯]    │
+ * │                                │
+ * │ [+ 邀请成员]                    │
+ * ├────────────────────────────────┤
+ * │ [退出群聊]      [解散群聊]       │
+ * └────────────────────────────────┘
+ * ```
+ *
+ * ## 按钮按角色显示
+ *
+ * 群主：能改群名、踢任何人、设/撤管理员、解散、退群
+ * 管理员：能改群名、踢普通成员、退群
+ * 成员：只能退群
+ *
+ * 判断逻辑全在 [GroupDetailUiState] 的 `canXxx` 里，这里只读。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupDetailScreen(
+    vm: GroupDetailViewModel,
+    onBack: () -> Unit,
+    /** 群散了或被退出了，回到会话列表。 */
+    onLeaveDone: () -> Unit,
+) {
+    val state by vm.state.collectAsStateWithLifecycle()
+
+    var showRename by remember { mutableStateOf(false) }
+    var showInvite by remember { mutableStateOf(false) }
+    var pendingKick by remember { mutableStateOf<GroupMember?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var confirmDissolve by remember { mutableStateOf(false) }
+    var actionTarget by remember { mutableStateOf<GroupMember?>(null) }
+
+    // 退群或解散成功后退出这一页
+    LaunchedEffect(state.left, state.dissolved) {
+        if (state.left || state.dissolved) {
+            onLeaveDone()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("群详情") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (!state.loading && state.error == null) {
+                Surface(tonalElevation = 3.dp) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = { confirmLeave = true },
+                            enabled = !state.busy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("退出群聊")
+                        }
+                        if (state.canDissolve) {
+                            Button(
+                                onClick = { confirmDissolve = true },
+                                enabled = !state.busy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("解散群聊")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            when {
+                state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+
+                state.error != null -> {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(state.error!!, color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = { vm.load() }) { Text("重试") }
+                    }
+                }
+
+                else -> {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        // 群名
+                        item {
+                            SectionCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "群名",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            state.title,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                    if (state.canRename) {
+                                        TextButton(onClick = { showRename = true }) { Text("改") }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 成员统计
+                        item {
+                            SectionCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "群成员",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        "${state.activeMembers.size} 人",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        // 成员列表
+                        items(state.sortedMembers, key = { it.user.id }) { member ->
+                            MemberRow(
+                                member = member,
+                                isMe = member.user.id == state.myId,
+                                canManage = state.canManage,
+                                canSetRole = state.canSetRole,
+                                onClickAction = { actionTarget = member },
+                            )
+                            HorizontalDivider()
+                        }
+
+                        // 邀请按钮
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !state.busy) {
+                                        vm.loadCandidates()
+                                        showInvite = true
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .background(
+                                            MaterialTheme.colorScheme.primaryContainer,
+                                            CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Default.PersonAdd,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    "邀请成员",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+
+                        item { Spacer(Modifier.height(24.dp)) }
+                    }
+                }
+            }
+
+            if (state.busy) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+    }
+
+    // ---------- 改群名 ----------
+    if (showRename) {
+        RenameDialog(
+            initial = state.title,
+            onDismiss = { showRename = false },
+            onConfirm = {
+                vm.rename(it)
+                showRename = false
+            },
+        )
+    }
+
+    // ---------- 邀请 ----------
+    if (showInvite) {
+        InviteDialog(
+            state = state,
+            onDismiss = { showInvite = false },
+            onPick = { vm.invite(it.id) },
+        )
+    }
+
+    // ---------- 踢人确认 ----------
+    pendingKick?.let { member ->
+        AlertDialog(
+            onDismissRequest = { pendingKick = null },
+            title = { Text("移出「${member.user.displayName}」？") },
+            text = { Text("对方会从群成员列表里消失，但历史消息保留。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.kick(member.user.id)
+                    pendingKick = null
+                }) {
+                    Text("移出", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingKick = null }) { Text("取消") }
+            },
+        )
+    }
+
+    // ---------- 成员操作菜单 ----------
+    actionTarget?.let { member ->
+        MemberActionSheet(
+            member = member,
+            isMe = member.user.id == state.myId,
+            canSetRole = state.canSetRole,
+            canKick = state.canKick,
+            onDismiss = { actionTarget = null },
+            onKick = {
+                actionTarget = null
+                pendingKick = member
+            },
+            onSetRole = { role ->
+                vm.setRole(member.user.id, role)
+                actionTarget = null
+            },
+        )
+    }
+
+    // ---------- 退群确认 ----------
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("退出群聊？") },
+            text = {
+                Text(
+                    if (state.iAmOwner) {
+                        "你是群主。退群前必须先把群主转给别人——" +
+                            "否则这个群就没有人管了。"
+                    } else {
+                        "退群后仍能看到之前的历史消息，但收不到新消息。"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.leave()
+                        confirmLeave = false
+                    }
+                ) {
+                    Text("退出", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLeave = false }) { Text("取消") }
+            },
+        )
+    }
+
+    // ---------- 解散确认 ----------
+    if (confirmDissolve) {
+        AlertDialog(
+            onDismissRequest = { confirmDissolve = false },
+            title = { Text("解散「${state.title}」？") },
+            text = {
+                Column {
+                    Text("所有成员都会被移出，之后不能在这个群里发消息。")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "历史消息会保留，但群本身不可恢复。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.dissolve()
+                        confirmDissolve = false
+                    }
+                ) {
+                    Text("解散", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDissolve = false }) { Text("取消") }
+            },
+        )
+    }
+
+    // ---------- 操作失败 ----------
+    state.actionError?.let { err ->
+        AlertDialog(
+            onDismissRequest = { vm.clearActionError() },
+            title = { Text("操作失败") },
+            text = { Text(err) },
+            confirmButton = {
+                TextButton(onClick = { vm.clearActionError() }) { Text("知道了") }
+            },
+        )
+    }
+}
+
+// ----------------------------------------------------------------------
+// 成员行
+// ----------------------------------------------------------------------
+
+@Composable
+private fun MemberRow(
+    member: GroupMember,
+    isMe: Boolean,
+    canManage: Boolean,
+    canSetRole: Boolean,
+    onClickAction: () -> Unit,
+) {
+    val showAction = !isMe && member.isActive && (canManage || canSetRole)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        UserAvatar(user = member.user, size = 40.dp)
+        Spacer(Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = member.user.displayName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                )
+                if (isMe) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "（我）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "@${member.user.handle}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!member.isActive) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "已退群",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+            }
+        }
+
+        // 角色标签
+        if (member.isActive) {
+            RoleBadge(member.role)
+        }
+
+        if (showAction) {
+            Spacer(Modifier.width(4.dp))
+            TextButton(onClick = onClickAction) {
+                Text("管理", fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoleBadge(role: String) {
+    val (label, color) = when (role) {
+        "owner" -> "群主" to MaterialTheme.colorScheme.primary
+        "admin" -> "管理员" to MaterialTheme.colorScheme.tertiary
+        else -> return
+    }
+    Surface(
+        color = color.copy(alpha = 0.12f),
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+        )
+    }
+}
+
+// ----------------------------------------------------------------------
+// 改群名对话框
+// ----------------------------------------------------------------------
+
+@Composable
+private fun RenameDialog(
+    initial: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("改群名") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(50) },
+                label = { Text("群名") },
+                singleLine = true,
+                supportingText = { Text("${text.length}/50") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(text) },
+                enabled = text.isNotBlank() && text.trim() != initial,
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+// ----------------------------------------------------------------------
+// 邀请成员对话框
+// ----------------------------------------------------------------------
+
+@Composable
+private fun InviteDialog(
+    state: GroupDetailUiState,
+    onDismiss: () -> Unit,
+    onPick: (User) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("邀请成员") },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 400.dp)) {
+                when {
+                    state.loadingCandidates -> {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp))
+                        }
+                    }
+
+                    state.candidates.isEmpty() -> {
+                        Text(
+                            "没有可以邀请的好友了。\n\n" +
+                                "所有好友都已经在群里——或者你还没有好友。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    else -> {
+                        LazyColumn(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                            items(state.candidates, key = { it.id }) { user ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPick(user) }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    UserAvatar(user = user, size = 36.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(user.displayName, style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            "@${user.handle}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        "邀请",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+// ----------------------------------------------------------------------
+// 成员操作
+// ----------------------------------------------------------------------
+
+@Composable
+private fun MemberActionSheet(
+    member: GroupMember,
+    isMe: Boolean,
+    canSetRole: Boolean,
+    canKick: Boolean,
+    onDismiss: () -> Unit,
+    onKick: () -> Unit,
+    onSetRole: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("@${member.user.handle}") },
+        text = {
+            Column {
+                if (canSetRole) {
+                    if (member.isAdmin) {
+                        TextButton(
+                            onClick = { onSetRole("member") },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("撤销管理员")
+                        }
+                    } else if (!member.isOwner) {
+                        TextButton(
+                            onClick = { onSetRole("admin") },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("设为管理员")
+                        }
+                    }
+                    if (!member.isOwner) {
+                        TextButton(
+                            onClick = { onSetRole("owner") },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("转让群主")
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "转让后你变成管理员，对方成为群主。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (canKick && !member.isOwner) {
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = onKick,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("移出群聊", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+// ----------------------------------------------------------------------
+// 通用卡片
+// ----------------------------------------------------------------------
+
+@Composable
+private fun SectionCard(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        tonalElevation = 1.dp,
+    ) {
+        Box(modifier = Modifier.padding(14.dp)) { content() }
+    }
+}

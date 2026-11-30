@@ -41,6 +41,8 @@ import com.example.chatapp.ui.friends.FriendsScreen
 import com.example.chatapp.ui.friends.FriendsViewModel
 import com.example.chatapp.ui.group.CreateGroupScreen
 import com.example.chatapp.ui.group.CreateGroupViewModel
+import com.example.chatapp.ui.group.GroupDetailScreen
+import com.example.chatapp.ui.group.GroupDetailViewModel
 import com.example.chatapp.ui.login.LoginScreen
 import com.example.chatapp.ui.login.LoginViewModel
 import com.example.chatapp.ui.profile.ProfileScreen
@@ -178,6 +180,8 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
     var openConversation by remember { mutableStateOf<ConversationSummary?>(null) }
     /** 是否在建群页。和 openConversation 一样是全屏页面。 */
     var showCreateGroup by remember { mutableStateOf(false) }
+    /** 是否在群详情页。从聊天顶栏进入，盖在聊天页上面。 */
+    var showGroupDetail by remember { mutableStateOf(false) }
 
     val onAuthFailed = remember(appVm) { { appVm.onAuthFailed() } }
     val socketStatus by appVm.socketStatus.collectAsStateWithLifecycle()
@@ -206,14 +210,47 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
     // 实时事件：会话列表刷新「最后一条消息」和未读数
     LaunchedEffect(conversationsVm, appVm) {
         appVm.events.collect { event ->
-            if (event.str("type") == "message.created") {
-                conversationsVm.refresh()
+            when (event.str("type")) {
+                "message.created" -> conversationsVm.refresh()
+                // 群名改了要刷新列表，否则列表上还是旧名字
+                "conversation.renamed" -> conversationsVm.refresh()
+                // 成员变化影响「群成员 N 人」和成员头像
+                "member.joined", "member.left" -> conversationsVm.refresh()
             }
         }
     }
 
     val current = openConversation
     if (current != null) {
+        // 群详情页：从聊天顶栏进来，盖在聊天页上面。
+        //
+        // 为什么盖在聊天页而不是替换：从群详情返回时要回到聊天页，
+        // 保持 openConversation 不变就够了。
+        if (showGroupDetail && current.isGroup) {
+            val groupDetailVm: GroupDetailViewModel = viewModel(
+                key = "groupDetail-${current.id}",
+                factory = simpleFactory {
+                    GroupDetailViewModel(
+                        conversationId = current.id,
+                        api = AppGraph.api,
+                        myUserId = state.user.id,
+                        onAuthFailed = onAuthFailed,
+                    )
+                },
+            )
+            GroupDetailScreen(
+                vm = groupDetailVm,
+                onBack = { showGroupDetail = false },
+                onLeaveDone = {
+                    // 退群或解散后不能再留在聊天页
+                    showGroupDetail = false
+                    openConversation = null
+                    conversationsVm.refresh()
+                },
+            )
+            return
+        }
+
         // 聊天界面全屏，不带底部导航
         ChatRoute(
             conversation = current,
@@ -223,6 +260,11 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
             onBack = {
                 openConversation = null
                 conversationsVm.refresh()
+            },
+            onOpenGroupDetail = if (current.isGroup) {
+                { showGroupDetail = true }
+            } else {
+                null
             },
         )
         return
@@ -375,6 +417,8 @@ private fun ChatRoute(
     appVm: AppViewModel,
     onAuthFailed: () -> Unit,
     onBack: () -> Unit,
+    /** 点顶栏进群详情。私聊传 null。 */
+    onOpenGroupDetail: (() -> Unit)? = null,
 ) {
     val chatVm: ChatViewModel = viewModel(
         key = "chat-${conversation.id}",
@@ -406,6 +450,7 @@ private fun ChatRoute(
         onBack = onBack,
         peer = conversation.peer,
         isGroup = conversation.isGroup,
+        onOpenGroupDetail = onOpenGroupDetail,
     )
 }
 

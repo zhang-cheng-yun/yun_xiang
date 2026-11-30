@@ -106,6 +106,8 @@ fun ChatScreen(
     peer: User? = null,
     /** 是不是群聊。true 时顶栏显示群图标。 */
     isGroup: Boolean = false,
+    /** 点顶栏进入群详情。群聊才用得上；私聊传 null 时顶栏不可点。 */
+    onOpenGroupDetail: (() -> Unit)? = null,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -182,7 +184,15 @@ fun ChatScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        // 群聊时顶栏可点，进群详情。私聊不给回调，点击无效。
+                        modifier = if (onOpenGroupDetail != null) {
+                            Modifier.clickable(onClick = onOpenGroupDetail)
+                        } else {
+                            Modifier
+                        },
+                    ) {
                         // 顶栏头像：私聊显示对方头像，群聊显示群图标
                         UserAvatar(
                             user = peer,

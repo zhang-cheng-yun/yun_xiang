@@ -154,6 +154,16 @@ class ChatViewModel(
                         showTyping()
                     }
 
+                    // 群名被改了（可能是我改的，也可能是别人改的）。
+                    // 只处理当前会话的——bridge 会推所有会话的事件。
+                    "conversation.renamed" -> {
+                        val cid = event.str("conversation_id")
+                        val newTitle = event.str("title")
+                        if (cid == conversationId && newTitle != null) {
+                            _state.update { it.copy(title = newTitle) }
+                        }
+                    }
+
                     else -> Unit
                 }
             }

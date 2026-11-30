@@ -30,7 +30,7 @@ use chat_domain::shared::{ConversationId, UserId};
 
 use crate::shared::{active_member_ids, require_conversation};
 
-const TITLE_MAX: usize = 64;
+const TITLE_MAX: usize = 50;
 
 #[derive(Debug, Clone)]
 pub struct MemberView {

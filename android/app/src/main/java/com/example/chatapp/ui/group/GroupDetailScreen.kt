@@ -99,6 +99,8 @@ fun GroupDetailScreen(
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmDissolve by remember { mutableStateOf(false) }
     var actionTarget by remember { mutableStateOf<GroupMember?>(null) }
+    /** 待确认转让群主的目标。null 表示没有待确认的转让。 */
+    var pendingTransfer by remember { mutableStateOf<GroupMember?>(null) }
 
     // 退群或解散成功后退出这一页
     LaunchedEffect(state.left, state.dissolved) {
@@ -344,8 +346,58 @@ fun GroupDetailScreen(
                 pendingKick = member
             },
             onSetRole = { role ->
-                vm.setRole(member.user.id, role)
                 actionTarget = null
+                // 转让群主是不可逆操作（除非对方再转回来），必须二次确认。
+                // 普通角色调整（设为/撤销管理员）可以撤销，不用确认。
+                if (role == "owner") {
+                    pendingTransfer = member
+                } else {
+                    vm.setRole(member.user.id, role)
+                }
+            },
+        )
+    }
+
+    // ---------- 转让群主确认 ----------
+    pendingTransfer?.let { member ->
+        AlertDialog(
+            onDismissRequest = { pendingTransfer = null },
+            title = { Text("把群主转让给「${member.user.displayName}」？") },
+            text = {
+                Column {
+                    Text("转让之后：")
+                    Spacer(Modifier.height(8.dp))
+                    Text("· 你变成管理员", style = MaterialTheme.typography.bodyMedium)
+                    Text("· 对方成为群主", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "· 对方获得解散群的权力",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "这个操作只有新群主才能撤销（把它转回给你）。" +
+                            "如果你只是想给 ta 更多管理权限，应该选「设为管理员」。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.setRole(member.user.id, "owner")
+                        pendingTransfer = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) {
+                    Text("确认转让")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTransfer = null }) { Text("取消") }
             },
         )
     }
@@ -438,7 +490,14 @@ private fun MemberRow(
     canSetRole: Boolean,
     onClickAction: () -> Unit,
 ) {
-    val showAction = !isMe && member.isActive && (canManage || canSetRole)
+    // 只有真的有可用操作时才显示「管理」按钮。
+    //
+    // 反例：对方是群主时，既不能改 ta 的角色（只有群主能改，而群主
+    // 已经是最高角色），也不能把 ta 踢出去。如果不判断就会显示一个
+    // 点开是空的按钮。
+    val canChangeRole = canSetRole && !member.isOwner
+    val canKickThis = canManage && !member.isOwner
+    val showAction = !isMe && member.isActive && (canChangeRole || canKickThis)
 
     Row(
         modifier = Modifier
@@ -643,7 +702,8 @@ private fun MemberActionSheet(
         title = { Text("@${member.user.handle}") },
         text = {
             Column {
-                if (canSetRole) {
+                // 角色相关操作：只有群主能做，且不能对自己、不能对现任群主。
+                if (canSetRole && !member.isOwner && !isMe) {
                     if (member.isAdmin) {
                         TextButton(
                             onClick = { onSetRole("member") },
@@ -651,7 +711,7 @@ private fun MemberActionSheet(
                         ) {
                             Text("撤销管理员")
                         }
-                    } else if (!member.isOwner) {
+                    } else {
                         TextButton(
                             onClick = { onSetRole("admin") },
                             modifier = Modifier.fillMaxWidth(),
@@ -659,23 +719,23 @@ private fun MemberActionSheet(
                             Text("设为管理员")
                         }
                     }
-                    if (!member.isOwner) {
-                        TextButton(
-                            onClick = { onSetRole("owner") },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("转让群主")
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "转让后你变成管理员，对方成为群主。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(
+                        onClick = { onSetRole("owner") },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("转让群主")
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "转让后你变成管理员，对方成为群主。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
-                if (canKick && !member.isOwner) {
+                // 踢人：群主和管理员都能踢普通成员，但踢不了群主。
+                if (canKick && !member.isOwner && !isMe) {
                     Spacer(Modifier.height(8.dp))
                     TextButton(
                         onClick = onKick,

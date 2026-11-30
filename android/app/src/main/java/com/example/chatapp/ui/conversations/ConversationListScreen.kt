@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -65,6 +66,8 @@ fun ConversationListScreen(
     me: User,
     onLogout: () -> Unit,
     onOpenConversation: (ConversationSummary) -> Unit,
+    /** 点右上角「+」创建群聊。 */
+    onCreateGroup: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
 
@@ -88,6 +91,9 @@ fun ConversationListScreen(
                 actions = {
                     IconButton(onClick = { vm.refresh() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "刷新")
+                    }
+                    IconButton(onClick = onCreateGroup) {
+                        Icon(Icons.Default.Add, contentDescription = "创建群聊")
                     }
                     TextButton(onClick = onLogout) {
                         Text("退出")

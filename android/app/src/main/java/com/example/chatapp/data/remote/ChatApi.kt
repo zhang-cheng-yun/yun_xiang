@@ -298,6 +298,20 @@ class ChatApi(private val http: HttpClient) {
     suspend fun conversation(id: String): JsonObject =
         http.request("GET", "/api/conversations/${encode(id)}")
 
+    /**
+     * 改群名。
+     *
+     * 只有群主和管理员能改（`conv.cannot_rename` 403）。
+     * 私聊也能调但一定被拒——私聊的标题是对方的显示名，动态算的，
+     * 不存在「改私聊名字」这回事。
+     *
+     * 改完服务端会推 `conversation.renamed` 事件给所有在线成员。
+     */
+    suspend fun renameConversation(conversationId: String, title: String): JsonObject =
+        http.request("PATCH", "/api/conversations/${encode(conversationId)}", jsonBody {
+            put("title", title)
+        })
+
     /** 邀请成员。 */
     suspend fun inviteMember(conversationId: String, userId: String): JsonObject =
         http.request("POST", "/api/conversations/${encode(conversationId)}/members", jsonBody {

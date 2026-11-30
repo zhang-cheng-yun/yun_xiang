@@ -39,6 +39,8 @@ import com.example.chatapp.ui.conversations.ConversationListScreen
 import com.example.chatapp.ui.conversations.ConversationListViewModel
 import com.example.chatapp.ui.friends.FriendsScreen
 import com.example.chatapp.ui.friends.FriendsViewModel
+import com.example.chatapp.ui.group.CreateGroupScreen
+import com.example.chatapp.ui.group.CreateGroupViewModel
 import com.example.chatapp.ui.login.LoginScreen
 import com.example.chatapp.ui.login.LoginViewModel
 import com.example.chatapp.ui.profile.ProfileScreen
@@ -174,6 +176,8 @@ fun RootScreen() {
 private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
     var tab by remember { mutableStateOf(Tab.Conversations) }
     var openConversation by remember { mutableStateOf<ConversationSummary?>(null) }
+    /** 是否在建群页。和 openConversation 一样是全屏页面。 */
+    var showCreateGroup by remember { mutableStateOf(false) }
 
     val onAuthFailed = remember(appVm) { { appVm.onAuthFailed() } }
     val socketStatus by appVm.socketStatus.collectAsStateWithLifecycle()
@@ -224,6 +228,41 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
         return
     }
 
+    // 建群页也全屏。
+    //
+    // 建完之后不返回列表让用户自己找，而是直接构造一个 ConversationSummary
+    // 跳进新群——刚建的群一定在列表最上面，但让用户多点一次没意义。
+    if (showCreateGroup) {
+        val groupVm: CreateGroupViewModel = viewModel(
+            key = "createGroup",
+            factory = simpleFactory {
+                CreateGroupViewModel(api = AppGraph.api, onAuthFailed = onAuthFailed)
+            },
+        )
+        CreateGroupScreen(
+            vm = groupVm,
+            onBack = { showCreateGroup = false },
+            onCreated = { id, title ->
+                showCreateGroup = false
+                conversationsVm.refresh()
+                // 构造一个最小 summary。刚建的群没有历史消息、未读为 0、
+                // 自己是 owner——这些字段不影响聊天界面，进群后会拉到真的数据。
+                openConversation = ConversationSummary(
+                    id = id,
+                    kind = "group",
+                    title = title,
+                    displayTitle = title,
+                    peer = null,
+                    lastMessageText = null,
+                    lastMessageSeq = 0,
+                    unreadCount = 0,
+                    myRole = "owner",
+                )
+            },
+        )
+        return
+    }
+
     // 用 Column + NavigationBar 而不是 Scaffold：
     // 三个内层 Screen 各自都有 Scaffold（带 TopAppBar），再套一层 Scaffold
     // 会产生两层 padding，界面会多出空白。
@@ -235,6 +274,7 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
                     me = state.user,
                     onLogout = { appVm.logout() },
                     onOpenConversation = { openConversation = it },
+                    onCreateGroup = { showCreateGroup = true },
                 )
 
                 Tab.Friends -> FriendsScreen(vm = friendsVm)

@@ -45,14 +45,17 @@ async fn upload(State(deps): State<AppDeps>, authed: Authed, request: Request) -
         .get("x-filename")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let filename = percent_encoding::percent_decode_str(raw_filename)
+    let decoded = percent_encoding::percent_decode_str(raw_filename)
         .decode_utf8_lossy()
         .to_string();
-    let filename = if filename.is_empty() {
-        "file".to_string()
-    } else {
-        filename
-    };
+
+    // 清洗：去掉控制字符、路径分隔符、引号、分号。
+    //
+    // 为什么必须在这里做而不能等到下载时：文件名会存进数据库，下载时
+    // 拼进 `Content-Disposition` 头。如果含 CR/LF/NUL，`HeaderValue`
+    // 构造会失败，结果是**这个文件永远下载不了**（每次 500）——但上传
+    // 是成功的，用户不知道自己的文件坏了。
+    let filename = chat_domain::attachment::filename::sanitize_filename(&decoded);
 
     // 写临时文件
     let tmp_dir = deps.config.data_dir.join("tmp");
@@ -158,9 +161,15 @@ async fn download(
             (header::CONTENT_TYPE, meta.content_type.clone()),
             // 防 MIME 嗅探：浏览器不该因为内容像 HTML 就按 HTML 渲染
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            // 用 RFC 5987 的 filename* 形式，中文也能正确显示。
+            //
+            // 不再手拼 `filename="{}"`：老数据里可能有引号、CR/LF 之类的
+            // 字符，手拼会让头非法（构造失败 → 500）。content_disposition
+            // 会同时给 ASCII fallback 和 percent-encoded 两种形式，
+            // 保证头永远合法。
             (
                 header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{}\"", meta.filename),
+                chat_domain::attachment::filename::content_disposition(&meta.filename),
             ),
         ],
         Body::from(bytes),

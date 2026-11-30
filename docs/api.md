@@ -663,6 +663,37 @@ Authorization: Bearer <owner 的 token>
 用 `GET /api/conversations` 里的 `display_title`；要判断自己是不是成员，
 看 `members` 里有没有你的 `user.id`。
 
+### PATCH /api/conversations/{id}
+
+改群名。**群主和管理员能调**，普通成员 403。
+
+**请求** `{ "title": "新群名" }`
+
+**响应 200** `{ "conversation": { ... } }`
+
+**错误**
+
+| code | HTTP | 说明 |
+|---|---|---|
+| `conv.cannot_rename` | 403 | 不是群主/管理员，**或者这是私聊** |
+| `conv.invalid_group` | 400 | 群名为空，或超过 50 字符 |
+
+**私聊不能改**。私聊的标题是对方的 `display_name`，每次读取时动态算
+出来的（见会话列表的 `display_title`），数据库里没有这个字段。
+
+**改了之后别人立刻能看到**：服务端会推 `conversation.renamed` 事件给
+所有在线成员：
+
+```json
+{ "type": "conversation.renamed", "conversation_id": "...", "title": "新群名" }
+```
+
+不在线的人下次拉会话列表时看到新名字。
+
+**名字没变时不写库、不发事件**，直接返回 200。重复提交是安全的。
+
+### GET /api/conversations/{id}/messages
+
 ### POST /api/conversations/{id}/members
 
 把一个人拉进会话。
@@ -1247,6 +1278,7 @@ WS /api/ws
 | `member.joined` | `{conversation_id, user}` |
 | `member.left` | `{conversation_id, user_id}` |
 | `conversation.dissolved` | `{conversation_id}` |
+| `conversation.renamed` | `{conversation_id, title}` |
 | `typing` | `{conversation_id, user_id}` |
 | `read.updated` | `{conversation_id, user_id, last_read_seq}` |
 | `friend.request_received` | `{request: {...}}` |

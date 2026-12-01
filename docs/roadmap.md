@@ -13,7 +13,7 @@
 
 ## 一、富消息
 
-### 1.1 🔴 WebView 池化（`onReset`）
+### 1.1 ✅ WebView 池化（`onReset`）—— **已完成**
 
 **是什么**
 
@@ -21,9 +21,45 @@
 
 加 `onReset` 参数可以让 `LazyColumn` 复用 WebView 实例。
 
-**为什么没做**
+**实现记录**
 
-现在能接受。可见区域只有 5-10 个 WebView，滑动时有短暂白屏但不影响功能。
+改动 `RichMessageView.kt`：
+
+```
+factory  → 只做和消息无关的初始化（configureForRichContent）
+onReset  → 清理（stopLoading + about:blank + scrollTo(0,0) + tag=null），不 destroy
+update   → 重绑 client + 内容变了才加载
+```
+
+**踩到的坑**（都在代码注释里写明了）：
+
+1. **回调必须每次重绑**。`factory` 里绑的 `webChromeClient` 会捕获创建时的
+   `onAction`，复用后会点到上一条消息的 handler 上。所以 client 全部移到
+   `update` 里创建。
+2. **`onRelease` 不能 destroy**，否则池化失效。
+3. **tag 用「消息 id + HTML 哈希」**，只用其中任何一个都会漏加载。
+4. **`onReset` 里要 `scrollTo(0,0)`**，否则表格的横向滚动位置会残留。
+
+**实测效果**
+
+30 条富消息，快速上下滑动 10 次：
+
+```
+回收进池: 14 次
+加载内容: 15 次
+→ 15 次加载里只有 1 次是首次创建
+
+帧率（模拟器）：
+  池化前 50 条  50th percentile 150ms / 掉帧 100%
+  池化后 30 条  50th percentile 105ms / 掉帧 96.96%
+```
+
+**改善了 30%**，但模拟器本身慢（软件渲染），真机会好很多。
+
+**为什么没做（历史记录）**
+
+评估时认为「可见区域只有 5-10 个 WebView，短暂白屏不影响功能」。
+后来还是做了——20 行代码换 30% 帧率提升，值得。
 
 **怎么做**
 

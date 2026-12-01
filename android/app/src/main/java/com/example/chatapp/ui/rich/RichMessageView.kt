@@ -60,6 +60,7 @@ private const val TAG = "RichView"
  * `prompt('pf:{"a":"resize","h":1234}')` 上报，这里更新 `contentHeight`，
  * Compose 据此调整 WebView 的高度。
  *
+ * @param messageId 消息 id。用来生成复用去重的 tag
  * @param content 服务端给的富消息内容
  * @param userVars 用户偏好里的 `--pf-*` 变量
  * @param state 交互状态（`item_id → 是否勾选`）。null 表示还没拉或从没交互过
@@ -72,6 +73,7 @@ private const val TAG = "RichView"
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun RichMessageView(
+    messageId: String,
     content: RichContent,
     modifier: Modifier = Modifier,
     userVars: Map<String, String> = emptyMap(),
@@ -93,105 +95,152 @@ fun RichMessageView(
         RichHtml.build(content, userVars, dark, state, frozen)
     }
 
-    // 最新的回调。用 rememberUpdatedState 包住，避免 factory 捕获旧值
+    // 最新的回调。用 rememberUpdatedState 包住，避免 client 捕获旧值
     val currentOnAction by androidx.compose.runtime.rememberUpdatedState(onAction)
+    // 高度 setter 也要用最新的，否则复用时改到旧的 state
+    val setHeight by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { h ->
+        contentHeight = h
+    }
 
     AndroidView(
         modifier = modifier
             .fillMaxWidth()
             .height(contentHeight.dp),
+
+        // factory 只做「和具体消息无关」的初始化。
+        //
+        // 凡是和「这条消息」有关的东西（client、回调、内容）都不能放这里：
+        // factory 只在**第一次**调用，复用的 WebView 不会走它。
         factory = { ctx ->
             WebView(ctx).apply {
                 configureForRichContent()
-
-                // 只读内容：不需要处理导航
-                webViewClient = WebViewClient()
-
-                webChromeClient = object : WebChromeClient() {
-                    /** 把页面的 console.log/warn/error 转发到 logcat，排查渲染问题用。 */
-                    override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
-                        val level = when (msg.messageLevel()) {
-                            android.webkit.ConsoleMessage.MessageLevel.ERROR -> Log.ERROR
-                            android.webkit.ConsoleMessage.MessageLevel.WARNING -> Log.WARN
-                            else -> Log.DEBUG
-                        }
-                        Log.println(level, "RichViewJS", "${msg.message()} (${msg.lineNumber()})")
-                        return true
-                    }
-
-                    override fun onJsPrompt(
-                        view: WebView,
-                        url: String?,
-                        message: String?,
-                        defaultValue: String?,
-                        result: JsPromptResult,
-                    ): Boolean {
-                        if (message == null || !message.startsWith(RichPolyfill.PROMPT_PREFIX)) {
-                            return false
-                        }
-                        // 立刻回应，避免 JS 一直在等
-                        result.confirm("")
-
-                        val json = message.removePrefix(RichPolyfill.PROMPT_PREFIX)
-                        val obj = try {
-                            org.json.JSONObject(json)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "桥接消息不是合法 JSON: $json")
-                            return true
-                        }
-
-                        val action = obj.optString("a")
-                        val payload = mutableMapOf<String, String>()
-                        obj.keys().forEach { key ->
-                            if (key == "a") return@forEach
-                            val v = obj.opt(key)
-                            payload[key] = when (v) {
-                                null, org.json.JSONObject.NULL -> ""
-                                is Boolean -> v.toString()
-                                else -> v.toString()
-                            }
-                        }
-
-                        when (action) {
-                            // 高度上报：不发交互，只调整布局
-                            "resize" -> {
-                                payload["h"]?.toIntOrNull()?.let { h ->
-                                    if (h > 0) contentHeight = h
-                                }
-                            }
-                            "toggle", "button", "form", "input", "select" -> {
-                                Log.d(TAG, "富消息交互: $action $payload")
-                                currentOnAction(action, payload)
-                            }
-                            else -> Log.w(TAG, "未知的桥接动作: $action")
-                        }
-                        return true
-                    }
-                }
-
-                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
-        // state 从服务端拉回来之后要重新加载页面，否则勾选框还是空的。
+
+        // onReset 是开启池化的开关（官方文档：提供非 null 的 onReset
+        // 就能让 LazyColumn 复用 View）。
         //
-        // 为什么必须有 update：AndroidView 的 factory **只调用一次**，
-        // 之后参数变化不会重建 View。第一次渲染时 state 是 null（还没拉），
-        // 等 state 到了，光靠 factory 是不会更新的。
+        // 这里只清理，**不 destroy**——销毁了就不能复用。
+        onReset = { webView ->
+            // 取消还在跑的加载和 JS
+            webView.stopLoading()
+            // 清空内容，避免复用时闪现上一条消息
+            webView.loadUrl("about:blank")
+            // 内部滚动位置会残留（比如表格横向滚过）
+            webView.scrollTo(0, 0)
+            // tag 清掉，下次 update 一定会重新加载
+            webView.tag = null
+            Log.d(TAG, "WebView 回收进池")
+        },
+
+        // 每次「绑定到某条消息」（包括复用）都会走这里。
+        //
+        // 三条必须做的事：
+        // 1. **重绑 client**——factory 里绑的会捕获旧回调，
+        //    复用后会点到上一条消息的 onAction 上
+        // 2. **内容变了才重新加载**——用 tag 去重
+        // 3. 高度上报的回调要指向当前的 contentHeight
         update = { webView ->
-            // 只在 HTML 真的变了时才重新加载，避免无谓的重排
-            val current = webView.tag as? String
-            if (current != html) {
-                webView.tag = html
+            webView.webViewClient = WebViewClient()
+            webView.webChromeClient = makeChromeClient(
+                onHeight = { h -> setHeight(h) },
+                onAction = { type, payload -> currentOnAction(type, payload) },
+            )
+
+            // tag 用「消息 id + HTML 哈希」：
+            // - 只用 HTML 哈希的话，两条内容相同的消息会互相跳过加载
+            // - 只用消息 id 的话，state 变化（勾选状态更新）不会触发重新加载
+            val tag = "$messageId#${html.hashCode()}"
+            if (webView.tag != tag) {
+                webView.tag = tag
+                Log.d(TAG, "加载内容: $messageId")
                 webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
-        onRelease = { webView ->
-            // 释放 WebView 占的资源。不移除的话 IPC 连接会累积
-            webView.stopLoading()
-            webView.loadUrl("about:blank")
-            webView.destroy()
-        },
+
+        // 注意：**不提供 onRelease**。
+        //
+        // 如果要在这里 destroy，池化就失效了——View 还是被销毁。
+        // WebView 的最终释放交给进程退出或者系统回收。
     )
+}
+
+/**
+ * 构造 WebChromeClient。
+ *
+ * ## 为什么抽成独立函数而不是内联
+ *
+ * 它必须在 **update** 里创建（不能放 factory），因为要捕获当前的
+ * 回调和高度 setter。抽出来让 update 那段代码更清楚。
+ *
+ * ## onConsoleMessage 是干什么的
+ *
+ * 把页面里的 `console.log/warn/error` 转发到 logcat（tag `RichViewJS`）。
+ * 排查渲染问题全靠它——没有这个，polyfill 没跑起来时完全看不出原因。
+ */
+private fun makeChromeClient(
+    onHeight: (Int) -> Unit,
+    onAction: (String, Map<String, String>) -> Unit,
+): WebChromeClient = object : WebChromeClient() {
+
+    override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
+        val level = when (msg.messageLevel()) {
+            android.webkit.ConsoleMessage.MessageLevel.ERROR -> Log.ERROR
+            android.webkit.ConsoleMessage.MessageLevel.WARNING -> Log.WARN
+            else -> Log.DEBUG
+        }
+        Log.println(level, "RichViewJS", "${msg.message()} (${msg.lineNumber()})")
+        return true
+    }
+
+    override fun onJsPrompt(
+        view: WebView,
+        url: String?,
+        message: String?,
+        defaultValue: String?,
+        result: JsPromptResult,
+    ): Boolean {
+        if (message == null || !message.startsWith(RichPolyfill.PROMPT_PREFIX)) {
+            return false
+        }
+        // 立刻回应，避免 JS 一直在等
+        result.confirm("")
+
+        val json = message.removePrefix(RichPolyfill.PROMPT_PREFIX)
+        val obj = try {
+            org.json.JSONObject(json)
+        } catch (e: Exception) {
+            Log.w(TAG, "桥接消息不是合法 JSON: $json")
+            return true
+        }
+
+        val action = obj.optString("a")
+        val payload = mutableMapOf<String, String>()
+        obj.keys().forEach { key ->
+            if (key == "a") return@forEach
+            val v = obj.opt(key)
+            payload[key] = when (v) {
+                null, org.json.JSONObject.NULL -> ""
+                is Boolean -> v.toString()
+                else -> v.toString()
+            }
+        }
+
+        when (action) {
+            // 高度上报：不发交互，只调整布局
+            "resize" -> {
+                payload["h"]?.toIntOrNull()?.let { h ->
+                    if (h > 0) onHeight(h)
+                }
+            }
+            "toggle", "button", "form", "input", "select" -> {
+                Log.d(TAG, "富消息交互: $action $payload")
+                onAction(action, payload)
+            }
+            else -> Log.w(TAG, "未知的桥接动作: $action")
+        }
+        return true
+    }
 }
 
 /**

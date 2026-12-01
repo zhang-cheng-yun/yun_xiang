@@ -413,6 +413,7 @@ private fun MessageBubble(
                 )
             }
             RichMessageView(
+                messageId = message.id,
                 content = message.rich,
                 state = message.richState,
                 frozen = frozen,

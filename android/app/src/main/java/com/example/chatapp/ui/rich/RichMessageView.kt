@@ -63,6 +63,10 @@ private const val TAG = "RichView"
  * @param content 服务端给的富消息内容
  * @param userVars 用户偏好里的 `--pf-*` 变量
  * @param state 交互状态（`item_id → 是否勾选`）。null 表示还没拉或从没交互过
+ * @param frozen 是否冻结。true 时页面加了 `pointer-events: none`，点了没反应。
+ *               只有最新一条富消息是 false，其余都是 true——
+ *               一条聊天记录里可能有几十张卡片，让它们全都能点没意义，
+ *               而且每张都要维护 JS 状态、每次交互都要发请求。
  * @param onAction 用户触发了交互。参数是动作类型和载荷
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -72,6 +76,7 @@ fun RichMessageView(
     modifier: Modifier = Modifier,
     userVars: Map<String, String> = emptyMap(),
     state: Map<String, Boolean>? = null,
+    frozen: Boolean = false,
     onAction: (type: String, payload: Map<String, String>) -> Unit = { _, _ -> },
 ) {
     // 深色模式：FollowSystem 时由 WebView 自己处理，这里只在明确要深色时注入
@@ -82,10 +87,10 @@ fun RichMessageView(
     // 初始高度：给个合理值避免闪一下。JS 上报后立即覆盖
     var contentHeight by remember(content.html) { mutableIntStateOf(200) }
 
-    // state 变化时要重新拼 HTML 并重新加载页面——
-    // 否则勾选框还是旧的。这只在「状态拉回来了」时发生一次。
-    val html = remember(content, userVars, dark, state) {
-        RichHtml.build(content, userVars, dark, state)
+    // state / frozen 变化时要重新拼 HTML 并重新加载页面——
+    // 否则勾选框还是旧的、冻结也不生效。
+    val html = remember(content, userVars, dark, state, frozen) {
+        RichHtml.build(content, userVars, dark, state, frozen)
     }
 
     // 最新的回调。用 rememberUpdatedState 包住，避免 factory 捕获旧值
@@ -103,6 +108,17 @@ fun RichMessageView(
                 webViewClient = WebViewClient()
 
                 webChromeClient = object : WebChromeClient() {
+                    /** 把页面的 console.log/warn/error 转发到 logcat，排查渲染问题用。 */
+                    override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
+                        val level = when (msg.messageLevel()) {
+                            android.webkit.ConsoleMessage.MessageLevel.ERROR -> Log.ERROR
+                            android.webkit.ConsoleMessage.MessageLevel.WARNING -> Log.WARN
+                            else -> Log.DEBUG
+                        }
+                        Log.println(level, "RichViewJS", "${msg.message()} (${msg.lineNumber()})")
+                        return true
+                    }
+
                     override fun onJsPrompt(
                         view: WebView,
                         url: String?,

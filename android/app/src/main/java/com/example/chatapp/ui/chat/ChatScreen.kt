@@ -118,6 +118,20 @@ fun ChatScreen(
     // 点开的图片（全屏查看用）。null 表示没打开
     var viewingImageUrl by remember { mutableStateOf<String?>(null) }
 
+    // 最新一条富消息的 id。只有它可交互，其余冻结。
+    //
+    // 为什么只让最新一条活跃：
+    // - 一条聊天记录里可能有几十张卡片，用户不会去点昨天的待办清单
+    // - 每张可交互的卡片都要维护 JS 状态、点击时都要发请求
+    // - 消息有 rich_freeze_after_seconds（默认 7 天），过期的点了服务端
+    //   也会返回 409，不如从一开始就不给点
+    //
+    // 注意是「最新一条富消息」而不是「最后一条消息」——最后一条可能
+    // 是普通文本，那时候上一张卡片仍然应该可交互。
+    val latestRichId = remember(state.messages) {
+        state.messages.lastOrNull { it.kind == "rich" }?.id
+    }
+
     // 消息数量变化时滚到底。
     //
     // 这里要防两种异常：
@@ -297,6 +311,14 @@ fun ChatScreen(
                                 onRichAction = { id, type, payload ->
                                     vm.onRichAction(id, type, payload)
                                 },
+                                // 只有**最新一条**富消息可交互，其余冻结。
+                                //
+                                // 为什么这样限制：一条聊天记录里可能有几十张卡片，
+                                // 让它们全都能点是没意义的（用户不会去点昨天的待办清单），
+                                // 而且每张都要维护 JS 状态、每次交互都要发请求。
+                                //
+                                // 冻结只是「不能点」，外观不变——用户不该觉得旧消息坏了。
+                                frozen = message.id != latestRichId,
                             )
                         }
                     }
@@ -373,6 +395,7 @@ private fun MessageBubble(
     showSenderName: Boolean,
     onImageClick: (String) -> Unit,
     onRichAction: (messageId: String, type: String, payload: Map<String, String>) -> Unit = { _, _, _ -> },
+    frozen: Boolean = false,
 ) {
     // 富消息的卡片自己有背景和圆角，不需要外面再套一层气泡。
     // 所以走独立的渲染分支，宽度也放宽（卡片里常有表格，280dp 太窄）。
@@ -392,6 +415,7 @@ private fun MessageBubble(
             RichMessageView(
                 content = message.rich,
                 state = message.richState,
+                frozen = frozen,
                 onAction = { type, payload ->
                     onRichAction(message.id, type, payload)
                 },

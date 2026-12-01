@@ -498,6 +498,7 @@ object RichPolyfill {
 
     Object.keys(renames).forEach(function(tag) {
       var nodes = document.getElementsByTagName(tag);
+      console.log('[PF] ' + tag + ' 找到 ' + nodes.length + ' 个');
       // 注意：getElementsByTagName 返回的是**活的**集合，
       // 替换元素会让集合变化。所以先转成数组再遍历。
       var list = Array.prototype.slice.call(nodes);
@@ -506,9 +507,11 @@ object RichPolyfill {
           var rendered = renames[tag](node);
           if (node.parentNode) {
             node.parentNode.replaceChild(rendered, node);
+            console.log('[PF] ' + tag + ' 渲染成功');
           }
         } catch (e) {
           // 单个组件渲染失败不该让整条消息空掉
+          console.error('[PF] ' + tag + ' 渲染失败: ' + (e && e.message ? e.message : e));
           var fallback = el('div', 'pf-error');
           fallback.textContent = '[组件渲染失败]';
           if (node.parentNode) node.parentNode.replaceChild(fallback, node);

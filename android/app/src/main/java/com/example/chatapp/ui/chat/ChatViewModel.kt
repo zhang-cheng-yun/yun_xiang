@@ -2,6 +2,7 @@ package com.example.chatapp.ui.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.util.Log
 import com.example.chatapp.data.model.ChatMessageView
 import com.example.chatapp.data.model.User
 import com.example.chatapp.data.model.parseMemberMap
@@ -23,7 +24,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 data class ChatUiState(
     val title: String = "",
@@ -411,6 +415,84 @@ class ChatViewModel(
     /** 界面离开时调，让「正在输入」提示不要残留。 */
     fun onLeave() {
         typingClearJob?.cancel()
+    }
+
+    /**
+     * 用户点了富消息里的某个组件。
+     *
+     * ## 输入是什么
+     *
+     * polyfill 拦截点击后跳 `pf://{host}?k=v`，[RichMessageView] 解析出
+     * `host` 和全部 query 参数，转成这里的 [type] + [payload]。
+     *
+     * ```
+     * pf://toggle?item=a&value=true
+     *   → type = "toggle"
+     *   → payload = {item: "a", value: "true"}
+     * ```
+     *
+     * ## 为什么这里要再映射一次
+     *
+     * `pf://` 的参数名是给 JS 用的（短、好写），服务端期望的是
+     * `{item_id, value}` 这种完整名字。映射放在这里，因为：
+     *
+     * - polyfill 只关心「点到了什么」，不关心服务端的字段名
+     * - 服务端的字段名变化只影响这一个函数
+     *
+     * ## 失败怎么处理
+     *
+     * **不弹错误条**。富消息的交互失败通常是「消息已冻结」（超过
+     * `rich_freeze_after_seconds`）——那时候用户点勾选框没反应是**预期**
+     * 行为，弹一个红条反而吓人。只在日志里记一笔。
+     */
+    fun onRichAction(messageId: String, type: String, payload: Map<String, String>) {
+        val (action, body) = when (type) {
+            "toggle" -> "toggle_item" to kotlinx.serialization.json.buildJsonObject {
+                put("item_id", JsonPrimitive(payload["item"] ?: ""))
+                // 字符串 "true" → 布尔 true
+                put("value", JsonPrimitive(payload["value"] == "true"))
+            }
+
+            "button" -> "button_click" to kotlinx.serialization.json.buildJsonObject {
+                put("button_id", JsonPrimitive(payload["id"] ?: ""))
+            }
+
+            "form" -> "form_submit" to kotlinx.serialization.json.buildJsonObject {
+                put("form_id", JsonPrimitive(payload["id"] ?: ""))
+                // fields 暂时留空：polyfill 第一版不做表单
+                put("fields", kotlinx.serialization.json.JsonObject(emptyMap()))
+            }
+
+            "input" -> "text_input" to kotlinx.serialization.json.buildJsonObject {
+                put("field", JsonPrimitive(payload["field"] ?: ""))
+                put("value", JsonPrimitive(payload["value"] ?: ""))
+            }
+
+            "select" -> "select_option" to kotlinx.serialization.json.buildJsonObject {
+                put("field", JsonPrimitive(payload["field"] ?: ""))
+                put(
+                    "selected",
+                    kotlinx.serialization.json.JsonArray(
+                        (payload["selected"] ?: "").split(",").filter { it.isNotBlank() }
+                            .map { JsonPrimitive(it) }
+                    ),
+                )
+            }
+
+            else -> {
+                Log.w("ChatViewModel", "未知的富消息动作: $type")
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                api.dispatchRichAction(messageId, action, body)
+            }.onFailure { e ->
+                // 冻结、无权访问这类错误是预期的，不打扰用户
+                Log.d("ChatViewModel", "富消息动作未生效（可能是消息已冻结）: ${e.message}")
+            }
+        }
     }
 
     /** 用户看完错误提示后清掉它。 */

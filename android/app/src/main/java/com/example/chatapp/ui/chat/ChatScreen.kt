@@ -69,6 +69,7 @@ import com.example.chatapp.data.BaseUrl
 import com.example.chatapp.data.model.ChatMessageView
 import com.example.chatapp.data.model.User
 import com.example.chatapp.ui.common.UserAvatar
+import com.example.chatapp.ui.rich.RichMessageView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -293,6 +294,9 @@ fun ChatScreen(
                                 // 已经写了对方是谁，每条都重复一遍太啰嗦。
                                 showSenderName = isGroup && message.senderId != me.id,
                                 onImageClick = { url -> viewingImageUrl = url },
+                                onRichAction = { id, type, payload ->
+                                    vm.onRichAction(id, type, payload)
+                                },
                             )
                         }
                     }
@@ -368,7 +372,33 @@ private fun MessageBubble(
     sender: User?,
     showSenderName: Boolean,
     onImageClick: (String) -> Unit,
+    onRichAction: (messageId: String, type: String, payload: Map<String, String>) -> Unit = { _, _, _ -> },
 ) {
+    // 富消息的卡片自己有背景和圆角，不需要外面再套一层气泡。
+    // 所以走独立的渲染分支，宽度也放宽（卡片里常有表格，280dp 太窄）。
+    if (message.kind == "rich" && message.rich != null) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalAlignment = if (isMine) Alignment.End else Alignment.Start,
+        ) {
+            if (showSenderName) {
+                Text(
+                    text = sender?.displayName ?: "未知用户",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                )
+            }
+            RichMessageView(
+                content = message.rich,
+                onAction = { type, payload ->
+                    onRichAction(message.id, type, payload)
+                },
+            )
+        }
+        return
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,

@@ -157,6 +157,50 @@ fun parseConversationSummary(item: JsonObject): ConversationSummary? {
     )
 }
 
+/**
+ * 富消息的内容。
+ *
+ * 服务端返回的 `rich` 字段：
+ *
+ * ```json
+ * {
+ *   "html": "<div class=\"card\">...</div>",
+ *   "css": ".card { background: var(--pf-surface, #fff); }",
+ *   "actions": [
+ *     {"type": "toggle_item", "selector": "li[data-pf-id]", "id_attr": "data-pf-id"}
+ *   ]
+ * }
+ * ```
+ *
+ * `html` 和 `css` 已经被服务端过滤过（白名单），客户端不需要再净化。
+ */
+data class RichContent(
+    val html: String,
+    val css: String,
+    val actions: List<RichAction>,
+)
+
+/**
+ * 一条交互规则。
+ *
+ * 含义：「匹配 `selector` 的元素被点击时，触发 `type` 动作，元素的
+ * `id_attr` 属性的值就是被操作的 item id」。
+ *
+ * 例子：
+ * ```
+ * type = "toggle_item"
+ * selector = "li[data-pf-id]"
+ * idAttr = "data-pf-id"
+ * ```
+ * 表示「点任一 `li[data-pf-id]` 时，把它的 `data-pf-id` 值当作 item_id，
+ * 发一个 toggle_item 动作」。
+ */
+data class RichAction(
+    val type: String,
+    val selector: String,
+    val idAttr: String,
+)
+
 /** 解析单条消息。 */
 data class ChatMessageView(
     val id: String,
@@ -172,6 +216,8 @@ data class ChatMessageView(
     /** 分段消息的每一段。单段消息也有一个元素。 */
     val segments: List<MessageSegment>,
     val createdAt: Long,
+    /** 富消息的内容。`kind == "rich"` 时非 null。 */
+    val rich: RichContent? = null,
 )
 
 data class MessageSegment(val text: String, val delayMs: Long)
@@ -193,6 +239,24 @@ fun JsonObject.toMessage(): ChatMessageView? {
             )
         },
         createdAt = long("created_at") ?: 0L,
+        rich = obj("rich")?.toRichContent(),
+    )
+}
+
+/** 把 `rich` 字段解析成 [RichContent]。字段不全时返回 null（当作普通文本消息处理）。 */
+fun JsonObject.toRichContent(): RichContent? {
+    val html = str("html") ?: return null
+    return RichContent(
+        html = html,
+        css = str("css") ?: "",
+        actions = arrayOf(this["actions"]).mapNotNull { a ->
+            val type = a.str("type") ?: return@mapNotNull null
+            RichAction(
+                type = type,
+                selector = a.str("selector") ?: "",
+                idAttr = a.str("id_attr") ?: "data-pf-id",
+            )
+        },
     )
 }
 

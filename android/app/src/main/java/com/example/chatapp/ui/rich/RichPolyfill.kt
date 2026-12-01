@@ -1,0 +1,347 @@
+package com.example.chatapp.ui.rich
+
+/**
+ * 平台组件的 JS 实现（polyfill）。
+ *
+ * ## 这是什么
+ *
+ * AI 发来的 HTML 里有 `<pf-checklist>`、`<pf-button>` 这类**自定义标签**。
+ * 浏览器不认识它们，默认当作 `display: inline` 的空元素——什么都不会显示。
+ *
+ * 这段 JS 在页面加载后把每个自定义标签**替换成真实的 DOM 结构 + 样式**，
+ * 并接上点击事件。
+ *
+ * ## 为什么不用 Web Components（`customElements.define`）
+ *
+ * Web Components 需要 `customElements.define()` 和 Shadow DOM，代码更长，
+ * 而且在老版本 WebView 上兼容性不一致。这里用「加载后遍历替换」的方式，
+ * 简单直接，任何 WebView 都能跑。
+ *
+ * ## 为什么用 prompt() 而不是跳 URL 或 postMessage
+ *
+ * 试过两种方式，都不行：
+ *
+ * **1. 自定义 scheme `pf://`**
+ * 第一次测试时看起来能用（服务端收到了 `t3: true`），但行为不稳定——
+ * 而且 Android 文档明确写着 `shouldOverrideUrlLoading` 只对 http/https
+ * 触发。不能依赖这个。
+ *
+ * **2. 假域名 `https://pf.local`**
+ * 完全不工作。因为 `blockNetworkLoads = true` 时 WebView **不发起任何
+ * 网络请求**，导航根本不会走到 `shouldOverrideUrlLoading`。
+ *
+ * **最终方案：`prompt()`**
+ *
+ * `prompt()` 是同步阻塞的 JS 内建函数，WebView 一定会把它转给
+ * `WebChromeClient.onJsPrompt`。它：
+ *
+ * - 不受 `blockNetworkLoads` 影响（不是网络请求）
+ * - 不受 scheme 限制
+ * - 同步返回，能拿到原生的响应（比如「这次操作被拒绝了」）
+ *
+ * 代价是 `prompt()` 会短暂阻塞 JS 执行。这里只用来传一个小字符串，
+ * 阻塞时间是微秒级，用户感受不到。
+ *
+ * ## 交互协议
+ *
+ * ```
+ * 点击勾选框 → prompt('pf:{"a":"toggle","item":"a","value":true}')
+ * 点击按钮   → prompt('pf:{"a":"button","id":"refresh"}')
+ * 高度上报   → prompt('pf:{"a":"resize","h":1234}')
+ * ```
+ *
+ * 用 JSON 而不是 query string：转义更简单（文件名、用户输入里的特殊
+ * 字符不用手工编码），而且原生端直接 `JSONObject(str)` 就能解析。
+ */
+object RichPolyfill {
+
+    /** `prompt()` 消息的前缀。原生端只处理带这个前缀的 prompt。 */
+    const val PROMPT_PREFIX = "pf:"
+
+    /** 注入到页面里的完整 `<script>` 内容。 */
+    val script: String = """
+(function() {
+  'use strict';
+
+  // ------------------------------------------------------------------
+  // 工具
+  // ------------------------------------------------------------------
+
+  /**
+   * 发一个事件给原生。
+   *
+   * 用 prompt 而不是 location.href：prompt 一定会被
+   * WebChromeClient.onJsPrompt 接住，不依赖网络栈。
+   */
+  function fire(action, params) {
+    params.a = action;
+    try {
+      window.prompt('pf:' + JSON.stringify(params), '');
+    } catch (e) {
+      // prompt 被禁用时不应该让整个页面崩掉
+    }
+  }
+
+  /** 元素的 data-pf-id 或 id。 */
+  function idOf(el) {
+    return el.getAttribute('data-pf-id') || el.id || '';
+  }
+
+  /** 建一个带 class 的元素。 */
+  function el(tag, cls) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    return e;
+  }
+
+  // ------------------------------------------------------------------
+  // pf-checklist：可勾选清单
+  //
+  // 输入（AI 写的）：
+  //   <pf-checklist action="toggle_item">
+  //     <li data-pf-id="a">项目 A</li>
+  //     <li data-pf-id="b" data-checked="true">项目 B</li>
+  //   </pf-checklist>
+  //
+  // 输出（替换成的）：
+  //   <div class="pf-checklist">
+  //     <div class="pf-item checked" data-pf-id="a">
+  //       <span class="pf-box">✓</span><span class="pf-label">项目 A</span>
+  //     </div>
+  //     ...
+  //   </div>
+  // ------------------------------------------------------------------
+
+  function renderChecklist(node) {
+    var wrap = el('div', 'pf-checklist');
+    var items = node.querySelectorAll('li');
+
+    Array.prototype.forEach.call(items, function(li) {
+      var id = idOf(li);
+      var checked = li.getAttribute('data-checked') === 'true';
+
+      var row = el('div', 'pf-item' + (checked ? ' checked' : ''));
+      row.setAttribute('data-pf-id', id);
+
+      var box = el('span', 'pf-box');
+      box.textContent = checked ? '✓' : '';
+
+      var label = el('span', 'pf-label');
+      label.textContent = li.textContent;
+
+      row.appendChild(box);
+      row.appendChild(label);
+
+      row.addEventListener('click', function() {
+        // toggle 的语义是「设成什么」而不是「翻转」——
+        // 这样重试是安全的（服务端文档里写明了）。
+        var next = !row.classList.contains('checked');
+        row.classList.toggle('checked', next);
+        box.textContent = next ? '✓' : '';
+        fire('toggle', { item: id, value: next });
+      });
+
+      wrap.appendChild(row);
+    });
+
+    return wrap;
+  }
+
+  // ------------------------------------------------------------------
+  // pf-button：按钮
+  //
+  // 输入：<pf-button action="button_click" data-pf-id="refresh">刷新</pf-button>
+  // 输出：<button class="pf-button" data-pf-id="refresh">刷新</button>
+  // ------------------------------------------------------------------
+
+  function renderButton(node) {
+    var btn = el('button', 'pf-button');
+    btn.textContent = node.textContent;
+    var id = idOf(node);
+    btn.setAttribute('data-pf-id', id);
+    if (node.getAttribute('variant')) {
+      btn.classList.add('pf-button-' + node.getAttribute('variant'));
+    }
+    btn.addEventListener('click', function() {
+      fire('button', { id: id });
+    });
+    return btn;
+  }
+
+  // ------------------------------------------------------------------
+  // pf-progress：进度条
+  //
+  // 输入：<pf-progress value="60" max="100" label="进度"></pf-progress>
+  // 输出：<div class="pf-progress"><div class="pf-label">进度</div>
+  //        <div class="pf-track"><div class="pf-fill" style="width:60%"></div></div></div>
+  // ------------------------------------------------------------------
+
+  function renderProgress(node) {
+    var value = parseFloat(node.getAttribute('value')) || 0;
+    var max = parseFloat(node.getAttribute('max')) || 100;
+    var label = node.getAttribute('label') || '';
+    var pct = max > 0 ? Math.max(0, Math.min(100, value / max * 100)) : 0;
+
+    var wrap = el('div', 'pf-progress');
+    if (label) {
+      var l = el('div', 'pf-label');
+      l.textContent = label + ' ' + value + '/' + max;
+      wrap.appendChild(l);
+    }
+    var track = el('div', 'pf-track');
+    var fill = el('div', 'pf-fill');
+    fill.style.width = pct.toFixed(1) + '%';
+    track.appendChild(fill);
+    wrap.appendChild(track);
+    return wrap;
+  }
+
+  // ------------------------------------------------------------------
+  // pf-table：表格
+  //
+  // 后端允许普通 <table>，所以 pf-table 只是给表格套个可横向滚动的壳。
+  // ------------------------------------------------------------------
+
+  function renderTable(node) {
+    var wrap = el('div', 'pf-table-wrap');
+    var table = node.querySelector('table');
+    if (table) {
+      wrap.appendChild(table.cloneNode(true));
+    } else {
+      // 没有内部 table 时，把 pf-table 自己的内容当作表格
+      var t = el('table');
+      t.innerHTML = node.innerHTML;
+      wrap.appendChild(t);
+    }
+    return wrap;
+  }
+
+  // ------------------------------------------------------------------
+  // pf-image：受控图片
+  //
+  // 地址在 data-src（不是 src）。后端只允许 /files/ 和 data:image/ 前缀。
+  // ------------------------------------------------------------------
+
+  function renderImage(node) {
+    var img = el('img', 'pf-image');
+    var src = node.getAttribute('data-src') || '';
+    if (src.indexOf('/files/') === 0 || src.indexOf('data:image/') === 0) {
+      img.src = src;
+    }
+    if (node.getAttribute('alt')) img.alt = node.getAttribute('alt');
+    var w = node.getAttribute('width');
+    if (w) img.style.width = w.indexOf('%') >= 0 ? w : w + 'px';
+    return img;
+  }
+
+  // ------------------------------------------------------------------
+  // 主流程：替换所有自定义标签
+  // ------------------------------------------------------------------
+
+  function polyfill() {
+    var renames = {
+      'PF-CHECKLIST': renderChecklist,
+      'PF-BUTTON': renderButton,
+      'PF-PROGRESS': renderProgress,
+      'PF-TABLE': renderTable,
+      'PF-IMAGE': renderImage
+    };
+
+    Object.keys(renames).forEach(function(tag) {
+      var nodes = document.getElementsByTagName(tag);
+      // 注意：getElementsByTagName 返回的是**活的**集合，
+      // 替换元素会让集合变化。所以先转成数组再遍历。
+      var list = Array.prototype.slice.call(nodes);
+      list.forEach(function(node) {
+        try {
+          var rendered = renames[tag](node);
+          if (node.parentNode) {
+            node.parentNode.replaceChild(rendered, node);
+          }
+        } catch (e) {
+          // 单个组件渲染失败不该让整条消息空掉
+          var fallback = el('div', 'pf-error');
+          fallback.textContent = '[组件渲染失败]';
+          if (node.parentNode) node.parentNode.replaceChild(fallback, node);
+        }
+      });
+    });
+  }
+
+  // DOM 就绪后执行
+  function run() {
+    polyfill();
+    setupResizeReporting();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', run);
+  } else {
+    run();
+  }
+
+  // ------------------------------------------------------------------
+  // 高度上报
+  //
+  // WebView 不知道内容有多高。Compose 里如果给固定高度，短卡片会留大片
+  // 空白、长卡片会被截断。
+  //
+  // 做法：量 body 的高度，通过 pf://resize 回传给原生，原生据此调整
+  // WebView 的高度。
+  //
+  // 三个细节：
+  // 1. **节流**：图片加载、字体变化都会触发 ResizeObserver，不节流会
+  //    在短时间内发几十次事件。
+  // 2. **去重**：高度没变就不发。
+  // 3. **ResizeObserver 不可用时退回定时检查**：老 WebView 没有这个 API。
+  // ------------------------------------------------------------------
+
+  function setupResizeReporting() {
+    var lastSent = -1;
+    var pending = null;
+
+    function report() {
+      var h = Math.ceil(document.body.getBoundingClientRect().height);
+      if (h <= 0) return;
+      if (Math.abs(h - lastSent) < 2) return;  // 小于 2px 的变化当噪声
+      lastSent = h;
+      fire('resize', { h: h });
+    }
+
+    function schedule() {
+      if (pending) return;
+      pending = setTimeout(function() {
+        pending = null;
+        report();
+      }, 60);
+    }
+
+    if (window.ResizeObserver) {
+      new ResizeObserver(schedule).observe(document.body);
+    } else {
+      // 老 WebView：前 2 秒每 200ms 检查一次
+      var ticks = 0;
+      var timer = setInterval(function() {
+        schedule();
+        if (++ticks > 10) clearInterval(timer);
+      }, 200);
+    }
+
+    // 图片加载会改变高度
+    Array.prototype.forEach.call(document.images, function(img) {
+      if (!img.complete) {
+        img.addEventListener('load', schedule);
+        img.addEventListener('error', schedule);
+      }
+    });
+
+    // 字体加载完后高度可能变
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(schedule);
+    }
+
+    schedule();
+  }
+})();
+""".trimIndent()
+}

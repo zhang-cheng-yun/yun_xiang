@@ -489,6 +489,42 @@ class ChatApi(private val http: HttpClient) {
     /** 把相对图片地址（`/files/xxx`）拼成完整 URL。 */
     fun imageUrl(path: String): String = BaseUrl.absolute(path)
 
+    /**
+     * 提交一次富消息的交互动作。
+     *
+     * 服务端接口是 `POST /api/messages/{id}/state`，请求体：
+     * ```json
+     * { "action": "toggle_item", "payload": { "item_id": "a", "value": true } }
+     * ```
+     *
+     * ## 五种动作
+     *
+     * | action | payload |
+     * |---|---|
+     * | `toggle_item` | `{item_id, value: bool}` |
+     * | `button_click` | `{button_id, payload?}` |
+     * | `form_submit` | `{form_id, fields}` |
+     * | `text_input` | `{field, value}` |
+     * | `select_option` | `{field, selected}` |
+     *
+     * ## 为什么 `toggle_item` 是幂等的
+     *
+     * 它的语义是「设成什么」而不是「翻转」。网络重试时传同样的
+     * `value` 结果一样，不会因为重试把勾选翻回去。
+     *
+     * @param payload 已经是**服务端期望的形状**（调用方负责映射）。
+     *                比如 polyfill 发来的是 `{item: "a", value: "true"}`，
+     *                调用方要先转成 `{item_id: "a", value: true}`
+     */
+    suspend fun dispatchRichAction(
+        messageId: String,
+        action: String,
+        payload: kotlinx.serialization.json.JsonObject,
+    ): JsonObject = http.request("POST", "/api/messages/${encode(messageId)}/state", jsonBody {
+        put("action", action)
+        put("payload", payload)
+    })
+
     private companion object {
         /**
          * URL 编码路径参数。

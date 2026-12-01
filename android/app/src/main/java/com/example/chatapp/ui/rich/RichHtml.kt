@@ -219,6 +219,143 @@ img { max-width: 100%; height: auto; }
   color: var(--pf-text-muted);
   font-size: 12px;
 }
+
+/* ---------- 表单 ---------- */
+
+.pf-form { margin: 8px 0; }
+
+.pf-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-border);
+  border-radius: 8px;
+  background: var(--pf-bg);
+  color: var(--pf-text);
+  font-size: 14px;
+  font-family: inherit;
+  outline: none;
+}
+.pf-input:focus { border-color: var(--pf-primary); }
+textarea.pf-input { resize: vertical; min-height: 60px; }
+
+/* ---------- 选项卡 ---------- */
+
+.pf-tabs { margin: 8px 0; }
+
+.pf-tab-bar {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--pf-border);
+  margin-bottom: 10px;
+  overflow-x: auto;
+}
+
+.pf-tab {
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--pf-text-muted);
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pf-tab.active {
+  color: var(--pf-primary);
+  border-bottom-color: var(--pf-primary);
+  font-weight: 600;
+}
+
+.pf-tab-panel { padding: 2px 0; }
+
+/* ---------- 图表 ---------- */
+
+.pf-chart { margin: 10px 0; }
+
+.pf-chart-label {
+  font-size: 13px;
+  color: var(--pf-text-muted);
+  margin-bottom: 8px;
+}
+
+.pf-bars { display: flex; flex-direction: column; gap: 8px; }
+
+.pf-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.pf-bar-label {
+  flex: 0 0 auto;
+  min-width: 48px;
+  color: var(--pf-text-muted);
+}
+
+.pf-bar-track {
+  flex: 1;
+  height: 14px;
+  background: var(--pf-surface);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.pf-bar-fill {
+  height: 100%;
+  background: var(--pf-primary);
+  border-radius: 7px;
+  transition: width 0.3s ease;
+}
+
+.pf-bar-value {
+  flex: 0 0 auto;
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-pie {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  margin: 4px auto 12px;
+}
+
+.pf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.pf-legend-row { display: flex; align-items: center; gap: 5px; }
+
+.pf-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.pf-legend-text { color: var(--pf-text-muted); }
+
+/* ---------- 冻结状态 ---------- */
+
+/*
+ * 冻结的富消息（不是最新一条）不能交互。
+ *
+ * 只是「不能点」，外观不变——用户不该觉得旧消息「坏了」。
+ * pointer-events 比逐个解绑事件更简单，而且对 form/tabs 里的
+ * 原生 input 也生效。
+ */
+body.pf-frozen { pointer-events: none; }
 """
 
     /**
@@ -251,12 +388,16 @@ img { max-width: 100%; height: auto; }
      * @param dark 是否注入深色变量（由调用方根据系统设置决定）
      * @param state 富消息的交互状态（`item_id → 是否勾选`）。
      *              注入成 `window.__PF_STATE__`，polyfill 渲染时应用
+     * @param frozen 是否冻结（只有最新一条富消息是活跃的）。
+     *               冻结时给 `<body>` 加 `pf-frozen` 类，CSS 里
+     *               `pointer-events: none` 让整页不响应点击
      */
     fun build(
         content: RichContent,
         userVars: Map<String, String> = emptyMap(),
         dark: Boolean = false,
         state: Map<String, Boolean>? = null,
+        frozen: Boolean = false,
     ): String {
         // 用户偏好变量：放在最前面，AI 的 CSS 可以覆盖它
         val varsCss = if (userVars.isEmpty()) "" else buildString {
@@ -301,7 +442,9 @@ img { max-width: 100%; height: auto; }
             append("</style>")
             // 状态要在 polyfill 之前定义，polyfill 启动时会读它
             append("<script>").append(stateJs).append("</script>")
-            append("</head><body>")
+            append("</head>")
+            // 冻结的卡片给 body 加类，CSS 的 pointer-events: none 生效
+            append(if (frozen) "<body class=\"pf-frozen\">" else "<body>")
             append(content.html)
             append("<script>")
             append(RichPolyfill.script)

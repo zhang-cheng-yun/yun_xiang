@@ -243,6 +243,244 @@ object RichPolyfill {
   }
 
   // ------------------------------------------------------------------
+  // pf-form + pf-input：表单
+  //
+  // 输入（AI 写的）：
+  //   <pf-form action="form_submit" data-pf-id="f1" submit-label="提交">
+  //     <pf-input name="title" placeholder="标题"></pf-input>
+  //     <pf-input name="note" placeholder="备注" type="textarea"></pf-input>
+  //   </pf-form>
+  //
+  // 输出：
+  //   <div class="pf-form" data-pf-id="f1">
+  //     <input class="pf-input" placeholder="标题" data-name="title">
+  //     <textarea class="pf-input" placeholder="备注" data-name="note"></textarea>
+  //     <button class="pf-button">提交</button>
+  //   </div>
+  //
+  // 点提交时收集所有字段的值，一次性回传：
+  //   fire('form', { id: 'f1', fields: '{"title":"...","note":"..."}' })
+  //
+  // 为什么 fields 传 JSON 字符串而不是展开成多个参数：
+  // 字段名是 AI 决定的，可能和桥接协议自己的参数名（id/a/h）撞上。
+  // 包成 JSON 字符串就完全隔离开了。
+  // ------------------------------------------------------------------
+
+  function renderForm(node) {
+    var wrap = el('div', 'pf-form');
+    var formId = idOf(node);
+    wrap.setAttribute('data-pf-id', formId);
+
+    var fields = [];
+
+    // 收集 pf-input 子元素
+    Array.prototype.forEach.call(node.querySelectorAll('pf-input'), function(inp) {
+      var name = inp.getAttribute('name') || ('field' + fields.length);
+      var type = inp.getAttribute('type') || 'text';
+      var placeholder = inp.getAttribute('placeholder') || '';
+      var value = inp.getAttribute('value') || '';
+
+      var field;
+      if (type === 'textarea') {
+        field = el('textarea', 'pf-input');
+        field.rows = 3;
+      } else {
+        field = el('input', 'pf-input');
+        field.type = (type === 'number' || type === 'date') ? type : 'text';
+      }
+      field.placeholder = placeholder;
+      field.value = value;
+      field.setAttribute('data-name', name);
+      fields.push({ name: name, node: field });
+      wrap.appendChild(field);
+    });
+
+    var btn = el('button', 'pf-button');
+    btn.textContent = node.getAttribute('submit-label') || '提交';
+    btn.addEventListener('click', function() {
+      var values = {};
+      fields.forEach(function(f) { values[f.name] = f.node.value; });
+      var params = { id: formId };
+      try {
+        params.fields = JSON.stringify(values);
+      } catch (e) {
+        params.fields = '{}';
+      }
+      fire('form', params);
+    });
+    wrap.appendChild(btn);
+
+    return wrap;
+  }
+
+  // ------------------------------------------------------------------
+  // pf-tabs + pf-tab：选项卡
+  //
+  // 输入：
+  //   <pf-tabs>
+  //     <pf-tab label="概览">内容一</pf-tab>
+  //     <pf-tab label="详情">内容二</pf-tab>
+  //   </pf-tabs>
+  //
+  // 输出：
+  //   <div class="pf-tabs">
+  //     <div class="pf-tab-bar"><button class="pf-tab active">概览</button>...</div>
+  //     <div class="pf-tab-panel">内容一</div>
+  //     <div class="pf-tab-panel" hidden>内容二</div>
+  //   </div>
+  //
+  // **选项卡切换是纯前端的**，不发给服务端。因为这只是「看哪一块」，
+  // 不是需要记录的状态。刷新页面回到第一个 tab 是预期行为。
+  // ------------------------------------------------------------------
+
+  function renderTabs(node) {
+    var wrap = el('div', 'pf-tabs');
+    var bar = el('div', 'pf-tab-bar');
+    var panels = [];
+
+    Array.prototype.forEach.call(node.querySelectorAll('pf-tab'), function(tab) {
+      var label = tab.getAttribute('label') || ('标签' + panels.length);
+
+      var btn = el('button', 'pf-tab');
+      btn.textContent = label;
+
+      var panel = el('div', 'pf-tab-panel');
+      panel.innerHTML = tab.innerHTML;
+      if (panels.length > 0) panel.hidden = true;
+
+      panels.push({ btn: btn, panel: panel });
+
+      btn.addEventListener('click', function() {
+        panels.forEach(function(p, i) {
+          var active = p.btn === btn;
+          p.btn.classList.toggle('active', active);
+          p.panel.hidden = !active;
+        });
+      });
+
+      bar.appendChild(btn);
+    });
+
+    if (panels.length === 0) {
+      wrap.textContent = '[没有内容]';
+      return wrap;
+    }
+    panels[0].btn.classList.add('active');
+
+    wrap.appendChild(bar);
+    panels.forEach(function(p) { wrap.appendChild(p.panel); });
+    return wrap;
+  }
+
+  // ------------------------------------------------------------------
+  // pf-chart：图表
+  //
+  // 输入：
+  //   <pf-chart kind="bar" label="销量">
+  //     <ul>
+  //       <li data-label="一月" data-value="120"></li>
+  //       <li data-label="二月" data-value="80"></li>
+  //     </ul>
+  //   </pf-chart>
+  //
+  // 后端禁止 SVG，所以图表全用 CSS 画：
+  // - bar：横向条形（宽度按比例）
+  // - pie：conic-gradient 画饼图
+  // - line：**降级成 bar**。CSS 画折线需要 SVG 或 canvas，
+  //   两个都被禁了。降级比渲染失败好。
+  // ------------------------------------------------------------------
+
+  function renderChart(node) {
+    var kind = node.getAttribute('kind') || 'bar';
+    var label = node.getAttribute('label') || '';
+    var wrap = el('div', 'pf-chart');
+
+    // 收集数据点
+    var points = [];
+    Array.prototype.forEach.call(node.querySelectorAll('li'), function(li) {
+      var l = li.getAttribute('data-label') || '';
+      var v = parseFloat(li.getAttribute('data-value'));
+      if (!isNaN(v)) points.push({ label: l, value: v });
+    });
+
+    if (label) {
+      var lt = el('div', 'pf-chart-label');
+      lt.textContent = label;
+      wrap.appendChild(lt);
+    }
+
+    if (points.length === 0) {
+      var empty = el('div', 'pf-error');
+      empty.textContent = '[没有数据]';
+      wrap.appendChild(empty);
+      return wrap;
+    }
+
+    var max = 0;
+    points.forEach(function(p) { if (p.value > max) max = p.value; });
+
+    if (kind === 'pie') {
+      // conic-gradient：按累计角度切分
+      var total = 0;
+      points.forEach(function(p) { total += Math.abs(p.value); });
+      if (total <= 0) total = 1;
+
+      var stops = [];
+      var acc = 0;
+      var palette = ['#4f8ef7', '#34d399', '#fbbf24', '#f87171', '#a78bfa', '#38bdf8'];
+      points.forEach(function(p, i) {
+        var start = acc / total * 100;
+        acc += Math.abs(p.value);
+        var end = acc / total * 100;
+        stops.push(palette[i % palette.length] + ' ' + start + '% ' + end + '%');
+      });
+
+      var pie = el('div', 'pf-pie');
+      pie.style.background = 'conic-gradient(' + stops.join(',') + ')';
+      wrap.appendChild(pie);
+
+      var legend = el('div', 'pf-legend');
+      points.forEach(function(p, i) {
+        var row = el('div', 'pf-legend-row');
+        var dot = el('span', 'pf-legend-dot');
+        dot.style.background = palette[i % palette.length];
+        var tx = el('span', 'pf-legend-text');
+        tx.textContent = p.label + ' ' + p.value;
+        row.appendChild(dot);
+        row.appendChild(tx);
+        legend.appendChild(row);
+      });
+      wrap.appendChild(legend);
+      return wrap;
+    }
+
+    // bar / line 都画成横条
+    var bars = el('div', 'pf-bars');
+    points.forEach(function(p) {
+      var row = el('div', 'pf-bar-row');
+
+      var l = el('span', 'pf-bar-label');
+      l.textContent = p.label;
+
+      var track = el('div', 'pf-bar-track');
+      var fill = el('div', 'pf-bar-fill');
+      var pct = max > 0 ? Math.max(0, p.value / max * 100) : 0;
+      fill.style.width = pct.toFixed(1) + '%';
+      track.appendChild(fill);
+
+      var v = el('span', 'pf-bar-value');
+      v.textContent = String(p.value);
+
+      row.appendChild(l);
+      row.appendChild(track);
+      row.appendChild(v);
+      bars.appendChild(row);
+    });
+    wrap.appendChild(bars);
+    return wrap;
+  }
+
+  // ------------------------------------------------------------------
   // 主流程：替换所有自定义标签
   // ------------------------------------------------------------------
 
@@ -252,7 +490,10 @@ object RichPolyfill {
       'PF-BUTTON': renderButton,
       'PF-PROGRESS': renderProgress,
       'PF-TABLE': renderTable,
-      'PF-IMAGE': renderImage
+      'PF-IMAGE': renderImage,
+      'PF-FORM': renderForm,
+      'PF-TABS': renderTabs,
+      'PF-CHART': renderChart
     };
 
     Object.keys(renames).forEach(function(tag) {

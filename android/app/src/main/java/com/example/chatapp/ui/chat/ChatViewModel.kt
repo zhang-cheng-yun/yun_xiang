@@ -36,6 +36,14 @@ import kotlinx.serialization.json.buildJsonObject
 /** 最多拉多少条富消息的交互状态。 */
 private const val RICH_STATE_FETCH_MAX = 30
 
+/**
+ * 一次拉多少条历史消息。
+ *
+ * 服务端上限是 100，但首屏渲染的 WebView 数量直接影响进群速度。
+ * 50 条足够覆盖最近几天的聊天。
+ */
+private const val HISTORY_LIMIT = 50
+
 data class ChatUiState(
     val title: String = "",
     val messages: List<ChatMessageView> = emptyList(),
@@ -113,7 +121,17 @@ class ChatViewModel(
 
     init {
         loadMembers()
-        loadHistory()
+        // 注意：这里**不调 loadHistory**。
+        //
+        // 原因：`ChatRoute` 用 `viewModel(key = "chat-{id}")` 创建 ViewModel，
+        // 这个 key 会被 ViewModelStore 缓存。退出群聊时界面移除了，但
+        // ViewModel 还活着。重进时拿到的是**同一个实例**，`init` 不会再跑。
+        //
+        // 如果 loadHistory 放在这里，就会出现：
+        //   退出群聊 → 重进 → 看到的是上次的旧数据（包括旧的富消息勾选状态）
+        //   退出应用 → 重进 → 正常（进程死了 ViewModel 也没了）
+        //
+        // 所以改成由界面在「进入时」显式调用，见 [ChatRoute] 里的 LaunchedEffect。
         observeEvents(events)
     }
 
@@ -181,13 +199,24 @@ class ChatViewModel(
         }
     }
 
-    /** 读历史。 */
+    /**
+     * 读历史。
+     *
+     * ## 一次拉多少条
+     *
+     * 50 条。之前是 100（服务端上限），但首屏要渲染的 WebView 数量直接
+     * 影响进群速度——虽然 `LazyColumn` 只渲染可见的，消息对象本身和
+     * 后续的滚动都会受影响。
+     *
+     * 50 条足够覆盖「最近几天的聊天」。更早的消息现在拉不到，需要的时候
+     * 再加分页（见 docs/roadmap.md 1.3）。
+     */
     fun loadHistory() {
         _state.update { it.copy(loading = true, error = null) }
 
         viewModelScope.launch {
             try {
-                val response = api.messages(conversationId)
+                val response = api.messages(conversationId, limit = HISTORY_LIMIT)
                 val list = parseMessageList(response)
                 _state.update { it.copy(loading = false, messages = list, error = null) }
                 reportReadIfNeeded(list)

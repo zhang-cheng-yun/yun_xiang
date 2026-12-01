@@ -138,18 +138,30 @@ fun ChatScreen(
     //
     // 1. **索引越界**：协程启动时记下的 lastIndex，在执行动画的那一刻
     //    可能已经超出列表长度了（比如消息被删、或者发送失败回滚）。
-    //    animateScrollToItem 遇到越界会抛 IllegalArgumentException。
+    //    滚动遇到越界会抛 IllegalArgumentException。
     //
     // 2. **列表已销毁**：用户快速返回时，LazyColumn 已经不在组合树里，
-    //    滚动动画会抛 CancellationException 或 IllegalStateException。
+    //    滚动会抛 CancellationException 或 IllegalStateException。
     //
     // 这两种都不该让 App 崩溃——滚不到底只是体验差一点，
     // 但闪退用户就直接丢了。
+    //
+    // ## 为什么用 scrollToItem 而不是 animateScrollToItem
+    //
+    // `animateScrollToItem` 是**带动画的逐项滚动**。对纯文本列表没问题，
+    // 但聊天记录里有富消息时，动画路径上的**每一项都会被真正渲染**——
+    // 100 条消息就是 100 次 WebView 创建 + 解析 + 跑 JS。
+    //
+    // 实测：有 30 条富消息的群，`animateScrollToItem` 让进群卡好几秒；
+    // 换成 `scrollToItem` 后瞬间到底，中间那些项根本没被创建。
+    //
+    // 代价是「进群时没有滚动动画」。聊天 App 本来就是一进来就停在最新
+    // 消息处，不需要动画。
     LaunchedEffect(state.messages.size) {
         val target = state.messages.lastIndex
         if (target < 0) return@LaunchedEffect
         runCatching {
-            listState.animateScrollToItem(target)
+            listState.scrollToItem(target)
         }.onFailure { e ->
             android.util.Log.w("ChatScreen", "滚动失败（忽略）: ${e.message}")
         }
@@ -258,7 +270,13 @@ fun ChatScreen(
                 .padding(padding),
         ) {
             when {
-                state.loading -> {
+                // 只在「一条消息都还没有」的时候显示加载中。
+                //
+                // 为什么加 messages.isEmpty()：每次进群都会重新拉历史
+                // （见 ChatRoute 里的 LaunchedEffect）。如果只看 loading，
+                // 重进群时会把已经渲染好的聊天记录整个换成「加载中…」，
+                // 闪一下很难看——而且重进时那些消息其实立刻就能显示。
+                state.loading && state.messages.isEmpty() -> {
                     Text(
                         "加载中…",
                         modifier = Modifier.align(Alignment.Center),

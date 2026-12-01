@@ -490,6 +490,25 @@ class ChatApi(private val http: HttpClient) {
     fun imageUrl(path: String): String = BaseUrl.absolute(path)
 
     /**
+     * 读一条消息的交互状态。
+     *
+     * 返回 `{"state": {"values": {"t1": true}}}` 或 `{"state": null}`。
+     *
+     * ## 为什么要单独请求
+     *
+     * 消息列表接口**不带** `state`——一个群里 50 条富消息就是 50 次额外
+     * 查询，列表会变慢。而实际上大部分消息用户不会去点，所以按需拉：
+     * 只对「屏幕上看得见的富消息」拉状态。
+     *
+     * ## 为什么是 per_user
+     *
+     * `state_scope: "per_user"` 的消息每人一份状态（我勾了什么只有我知道）。
+     * `shared` 的消息所有人共享一份。服务端按当前 token 自动返回对应的那份。
+     */
+    suspend fun messageState(messageId: String): JsonObject =
+        http.request("GET", "/api/messages/${encode(messageId)}/state")
+
+    /**
      * 提交一次富消息的交互动作。
      *
      * 服务端接口是 `POST /api/messages/{id}/state`，请求体：

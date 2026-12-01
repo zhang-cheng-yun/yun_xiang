@@ -116,9 +116,17 @@ object RichPolyfill {
     var wrap = el('div', 'pf-checklist');
     var items = node.querySelectorAll('li');
 
+    // 初始状态从原生注入的 window.__PF_STATE__ 读。
+    // 结构：{"item_id": true/false}
+    var initial = window.__PF_STATE__ || {};
+
     Array.prototype.forEach.call(items, function(li) {
       var id = idOf(li);
-      var checked = li.getAttribute('data-checked') === 'true';
+      // 服务端记着的状态优先于 HTML 里的 data-checked：
+      // data-checked 是 AI 生成时的默认值，用户勾过之后应该以用户为准。
+      var checked = Object.prototype.hasOwnProperty.call(initial, id)
+        ? !!initial[id]
+        : li.getAttribute('data-checked') === 'true';
 
       var row = el('div', 'pf-item' + (checked ? ' checked' : ''));
       row.setAttribute('data-pf-id', id);

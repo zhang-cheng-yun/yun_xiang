@@ -16,6 +16,8 @@ import com.example.chatapp.data.remote.long
 import com.example.chatapp.data.remote.obj
 import com.example.chatapp.data.remote.str
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,10 +26,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+
+/** 最多拉多少条富消息的交互状态。 */
+private const val RICH_STATE_FETCH_MAX = 30
 
 data class ChatUiState(
     val title: String = "",
@@ -184,6 +191,7 @@ class ChatViewModel(
                 val list = parseMessageList(response)
                 _state.update { it.copy(loading = false, messages = list, error = null) }
                 reportReadIfNeeded(list)
+                loadRichStates(list)
             } catch (e: NetworkException) {
                 _state.update { it.copy(loading = false, error = "连不上服务器：${e.message}") }
             } catch (e: ApiException) {
@@ -193,6 +201,70 @@ class ChatViewModel(
                 _state.update { it.copy(loading = false, error = e.message ?: "未知错误") }
             }
         }
+    }
+
+    /**
+     * 拉富消息的交互状态。
+     *
+     * ## 为什么消息列表接口不带 state
+     *
+     * 一个群 50 条富消息就是 50 次额外查询。而大部分消息用户不会去点，
+     * 全查一遍浪费。所以这里按需拉：只拉最近 [RICH_STATE_FETCH_MAX] 条。
+     *
+     * ## 为什么要限并发
+     *
+     * 50 个请求同时发出去会把 OkHttp 的连接池占满，而且树莓派上
+     * SQLite 是单写多读，突然来 50 个查询会拖慢别的操作。
+     * 用信号量限制同时 5 个。
+     *
+     * ## 失败怎么办
+     *
+     * **静默失败**。状态拉不到不影响看消息内容——勾选框会显示成
+     * HTML 里 `data-checked` 的默认值。用户点一下就能覆盖。
+     */
+    private fun loadRichStates(messages: List<ChatMessageView>) {
+        val rich = messages.filter { it.kind == "rich" && it.rich != null }.takeLast(RICH_STATE_FETCH_MAX)
+        if (rich.isEmpty()) return
+
+        viewModelScope.launch {
+            val sem = Semaphore(5)
+            val results: List<Pair<String, Map<String, Boolean>>> = rich.map { msg ->
+                async {
+                    sem.withPermit {
+                        runCatching { api.messageState(msg.id) }.getOrNull()
+                            ?.let { msg.id to parseRichState(it) }
+                    }
+                }
+            }.awaitAll().filterNotNull()
+
+            if (results.isEmpty()) return@launch
+
+            val byId = results.toMap()
+            _state.update { st ->
+                st.copy(
+                    messages = st.messages.map { m ->
+                        val s = byId[m.id]
+                        if (s != null) m.copy(richState = s) else m
+                    },
+                )
+            }
+        }
+    }
+
+    /** 把 `{"state":{"values":{"t1":true}}}` 解析成 `{t1: true}`。 */
+    private fun parseRichState(root: JsonObject): Map<String, Boolean> {
+        val values = root.obj("state")?.obj("values") ?: return emptyMap()
+        val out = mutableMapOf<String, Boolean>()
+        for (key in values.keys) {
+            // 用 content 判断而不是 isBoolean：kotlinx.serialization 的
+            // JsonPrimitive 没有 isBoolean 扩展，直接读字符串更简单。
+            val raw = values[key]?.toString()?.trim('"')
+            when (raw) {
+                "true" -> out[key] = true
+                "false" -> out[key] = false
+            }
+        }
+        return out
     }
 
     /** 输入框内容变化。同时节流地发「正在输入」。 */

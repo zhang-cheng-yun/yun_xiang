@@ -218,6 +218,13 @@ data class ChatMessageView(
     val createdAt: Long,
     /** 富消息的内容。`kind == "rich"` 时非 null。 */
     val rich: RichContent? = null,
+    /**
+     * 富消息的交互状态：`item_id → 是否勾选`。
+     *
+     * 列表接口不带这个字段，是 [ChatViewModel] 按需拉的。null 表示「还没拉」
+     * 或者「从来没交互过」（服务端返回 `state: null`）。
+     */
+    val richState: Map<String, Boolean>? = null,
 )
 
 data class MessageSegment(val text: String, val delayMs: Long)

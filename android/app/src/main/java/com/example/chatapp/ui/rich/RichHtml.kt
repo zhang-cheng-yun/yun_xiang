@@ -249,11 +249,14 @@ img { max-width: 100%; height: auto; }
      * @param content 服务端给的富消息内容
      * @param userVars 用户偏好里的 CSS 变量（`--pf-*`）。空表示用默认值
      * @param dark 是否注入深色变量（由调用方根据系统设置决定）
+     * @param state 富消息的交互状态（`item_id → 是否勾选`）。
+     *              注入成 `window.__PF_STATE__`，polyfill 渲染时应用
      */
     fun build(
         content: RichContent,
         userVars: Map<String, String> = emptyMap(),
         dark: Boolean = false,
+        state: Map<String, Boolean>? = null,
     ): String {
         // 用户偏好变量：放在最前面，AI 的 CSS 可以覆盖它
         val varsCss = if (userVars.isEmpty()) "" else buildString {
@@ -268,6 +271,23 @@ img { max-width: 100%; height: auto; }
             append("}")
         }
 
+        // 交互状态：注入成全局变量，polyfill 读它
+        val stateJs = if (state.isNullOrEmpty()) {
+            "window.__PF_STATE__={};"
+        } else {
+            buildString {
+                append("window.__PF_STATE__={")
+                state.entries.forEachIndexed { i, (k, v) ->
+                    if (i > 0) append(",")
+                    // key 只用 JSON 字符串转义。item id 来自 AI 生成的
+                    // data-pf-id，服务端已经过滤过 HTML，但这里还是
+                    // 走一遍转义，防止拼出非法 JS。
+                    append(org.json.JSONObject.quote(k)).append(":").append(v)
+                }
+                append("};")
+            }
+        }
+
         return buildString {
             append("<!DOCTYPE html><html><head>")
             append("<meta charset=\"utf-8\">")
@@ -279,6 +299,8 @@ img { max-width: 100%; height: auto; }
             // AI 写的 CSS 放最后，优先级最高
             append(content.css)
             append("</style>")
+            // 状态要在 polyfill 之前定义，polyfill 启动时会读它
+            append("<script>").append(stateJs).append("</script>")
             append("</head><body>")
             append(content.html)
             append("<script>")

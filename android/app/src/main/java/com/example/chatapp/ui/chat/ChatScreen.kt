@@ -391,6 +391,7 @@ private fun MessageBubble(
             }
             RichMessageView(
                 content = message.rich,
+                state = message.richState,
                 onAction = { type, payload ->
                     onRichAction(message.id, type, payload)
                 },

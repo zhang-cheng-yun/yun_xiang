@@ -62,6 +62,7 @@ private const val TAG = "RichView"
  *
  * @param content 服务端给的富消息内容
  * @param userVars 用户偏好里的 `--pf-*` 变量
+ * @param state 交互状态（`item_id → 是否勾选`）。null 表示还没拉或从没交互过
  * @param onAction 用户触发了交互。参数是动作类型和载荷
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -70,6 +71,7 @@ fun RichMessageView(
     content: RichContent,
     modifier: Modifier = Modifier,
     userVars: Map<String, String> = emptyMap(),
+    state: Map<String, Boolean>? = null,
     onAction: (type: String, payload: Map<String, String>) -> Unit = { _, _ -> },
 ) {
     // 深色模式：FollowSystem 时由 WebView 自己处理，这里只在明确要深色时注入
@@ -80,8 +82,10 @@ fun RichMessageView(
     // 初始高度：给个合理值避免闪一下。JS 上报后立即覆盖
     var contentHeight by remember(content.html) { mutableIntStateOf(200) }
 
-    val html = remember(content, userVars, dark) {
-        RichHtml.build(content, userVars, dark)
+    // state 变化时要重新拼 HTML 并重新加载页面——
+    // 否则勾选框还是旧的。这只在「状态拉回来了」时发生一次。
+    val html = remember(content, userVars, dark, state) {
+        RichHtml.build(content, userVars, dark, state)
     }
 
     // 最新的回调。用 rememberUpdatedState 包住，避免 factory 捕获旧值
@@ -150,6 +154,19 @@ fun RichMessageView(
                 }
 
                 loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        // state 从服务端拉回来之后要重新加载页面，否则勾选框还是空的。
+        //
+        // 为什么必须有 update：AndroidView 的 factory **只调用一次**，
+        // 之后参数变化不会重建 View。第一次渲染时 state 是 null（还没拉），
+        // 等 state 到了，光靠 factory 是不会更新的。
+        update = { webView ->
+            // 只在 HTML 真的变了时才重新加载，避免无谓的重排
+            val current = webView.tag as? String
+            if (current != html) {
+                webView.tag = html
+                webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
         onRelease = { webView ->

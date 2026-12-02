@@ -154,7 +154,7 @@ class ServerConfigStore(private val context: Context) {
                     else -> null
                 }
             } catch (e: Exception) {
-                "地址格式不对。示例：http://192.168.1.12:8001 或 http://[2001:db8::1]:8001"
+                "地址格式不对。示例：http://example.com:8001"
             }
         }
     }

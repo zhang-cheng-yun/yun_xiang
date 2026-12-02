@@ -381,7 +381,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "连不上服务器时，先确认后端在跑、地址对不对。\n" +
-                            "模拟器要用 10.0.2.2，真机要用电脑的局域网 IP。",
+                            "内网地址只在同一 WiFi 下有效。",
                         style = MaterialTheme.typography.bodySmall,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

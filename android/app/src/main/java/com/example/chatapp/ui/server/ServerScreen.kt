@@ -179,38 +179,24 @@ fun ServerScreen(
             Spacer(Modifier.height(24.dp))
 
             // 常用地址
+            //
+            // 只留域名一项。之前还列了「直连 IPv6」「局域网」「模拟器」，
+            // 那些是开发阶段方便自己调试的，对普通用户是噪音，而且暴露了
+            // 服务器的局域网 IP 和 IPv6 地址。
+            //
+            // 想连别的地址直接在输入框里手输即可——这里只是快捷入口。
             Text(
-                "常见地址",
+                "推荐地址",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(8.dp))
 
             QuickPick(
-                title = "域名（推荐）",
+                title = "云乡",
                 url = "http://chat.example.com:8001",
-                hint = "你自己的域名。地址变了也不用改 App。手机用流量或 WiFi 都能连。",
+                hint = "手机用流量或 WiFi 都能连。",
                 onClick = { vm.onInputChange("http://chat.example.com:8001") },
-            )
-            QuickPick(
-                title = "直连 IPv6",
-                url = "http://[2409:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx]:8001",
-                hint = "不走域名，直接连 IP。地址要加方括号。前缀变了这个就失效。",
-                onClick = {
-                    vm.onInputChange("http://[2409:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx]:8001")
-                },
-            )
-            QuickPick(
-                title = "局域网",
-                url = "http://192.168.1.11:8001",
-                hint = "手机和树莓派在同一个 WiFi 下。换了网络就连不上。",
-                onClick = { vm.onInputChange("http://192.168.1.11:8001") },
-            )
-            QuickPick(
-                title = "模拟器",
-                url = "http://10.0.2.2:8001",
-                hint = "只在 Android 模拟器里有效。10.0.2.2 代表你电脑的 127.0.0.1。",
-                onClick = { vm.onInputChange("http://10.0.2.2:8001") },
             )
 
             Spacer(Modifier.height(24.dp))

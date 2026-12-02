@@ -277,7 +277,18 @@ private fun WebView.configureForRichContent() {
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false
-        loadsImagesAutomatically = false
+        // 图片要能加载。
+        //
+        // 之前这里设的是 false，导致 `pf-image` 和 CSS 的
+        // `background-image: url(data:...)` 全部显示成破图——
+        // **包括内联的 data URI**，因为它跟网络无关，
+        // 这一项是纯粹的「加载不加载图片」开关。
+        //
+        // 注意：`blockNetworkLoads` 还是 true，所以只能加载内联的
+        // data URI。要让 `pf-image` 引用 `/files/...` 的站内图片，
+        // 得放开网络并用 shouldInterceptRequest 做白名单（还没做，
+        // 见 docs/roadmap.md）。
+        loadsImagesAutomatically = true
         mediaPlaybackRequiresUserGesture = true
         cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         // 字体大小跟随系统设置，但卡片排版以 CSS 为准

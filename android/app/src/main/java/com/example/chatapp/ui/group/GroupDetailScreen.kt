@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,6 +92,14 @@ fun GroupDetailScreen(
     /** 群散了或被退出了，回到会话列表。 */
     onLeaveDone: () -> Unit,
 ) {
+    // 系统返回键 = 返回上一页。
+    //
+    // MainActivity 是单 Activity，没有 Fragment 回退栈。不接管的话
+    // 按返回键会直接退出 App，和微信/QQ 的「返回上一级」习惯不一致。
+    // 页面里的 AlertDialog 自带返回键处理（关对话框），所以这里
+    // 只在没有对话框时被触发。
+    BackHandler { onBack() }
+
     val state by vm.state.collectAsStateWithLifecycle()
 
     var showRename by remember { mutableStateOf(false) }

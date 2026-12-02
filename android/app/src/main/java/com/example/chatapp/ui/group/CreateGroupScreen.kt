@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,6 +85,14 @@ fun CreateGroupScreen(
     /** 创建成功后进聊天。参数是 (会话 id, 群名)。 */
     onCreated: (id: String, title: String) -> Unit,
 ) {
+    // 系统返回键 = 返回上一页。
+    //
+    // MainActivity 是单 Activity，没有 Fragment 回退栈。不接管的话
+    // 按返回键会直接退出 App，和微信/QQ 的「返回上一级」习惯不一致。
+    // 页面里的 AlertDialog 自带返回键处理（关对话框），所以这里
+    // 只在没有对话框时被触发。
+    BackHandler { onBack() }
+
     val state by vm.state.collectAsStateWithLifecycle()
 
     // 创建成功后跳走，然后清掉状态（否则返回建群页会立刻又跳一次）

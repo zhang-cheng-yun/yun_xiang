@@ -1,5 +1,6 @@
 package com.example.chatapp.ui.chat
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,6 +118,26 @@ fun ChatScreen(
 
     // 点开的图片（全屏查看用）。null 表示没打开
     var viewingImageUrl by remember { mutableStateOf<String?>(null) }
+
+    // 系统返回键。
+    //
+    // 处理顺序和用户预期一致：
+    // 1. 图片全屏查看打开时 → 先关图片，不离开聊天
+    // 2. 否则 → 回到会话列表
+    //
+    // 为什么必须显式处理：MainActivity 是单 Activity，没有 Fragment 回退栈。
+    // 不接管的话按返回键会直接退出 App，用户会以为「点了返回就关掉了」。
+    // 微信和 QQ 都是「返回上一级」，这里对齐这个习惯。
+    //
+    // BackHandler 的优先级是「最后注册的先响应」，所以这里只有一个，
+    // 不用担心和别的冲突。
+    BackHandler {
+        if (viewingImageUrl != null) {
+            viewingImageUrl = null
+        } else {
+            onBack()
+        }
+    }
 
     // 最新一条富消息的 id。只有它可交互，其余冻结。
     //

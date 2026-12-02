@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +77,9 @@ fun ServerScreen(
     onDone: (String) -> Unit,
     onCancel: (() -> Unit)? = null,
 ) {
+    // 系统返回键 = 取消。首次配置时 onCancel 是 null（没有上一页可回），这时不拦截。
+    BackHandler(enabled = onCancel != null) { onCancel?.invoke() }
+
     val state by vm.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {

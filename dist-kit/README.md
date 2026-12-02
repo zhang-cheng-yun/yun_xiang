@@ -19,9 +19,19 @@ chat-agent-kit/
 │   └── protocol.md        ← 设计理由（想改代码时看）
 ├── agent_bridge.py        ← Python 版收消息适配器
 └── bin/
-    ├── chat.exe           ← Windows x64 命令行工具
+    ├── chat.exe           ← Windows x64
     └── chat               ← Linux ARM64（树莓派等）
 ```
+
+### 关于二进制版本
+
+| 二进制 | 版本 | 说明 |
+|---|---|---|
+| `bin/chat`（Linux ARM64） | **0.2.0** | 和后端同步 |
+| `bin/chat.exe`（Windows x64） | 0.1.0 | **少了 `chat conv rename` 命令**，其余功能一样 |
+
+Windows 版没重新编译是因为构建机上没有 Rust 工具链。如果用到 `rename`，
+直接用 HTTP 接口（`PATCH /api/conversations/{id}`）代替，或者告诉我重新编一个。
 
 ## 你需要先拿到两样东西
 
@@ -127,7 +137,7 @@ agent 可以自己设头像和显示名：
 ```bash
 # 先测服务器活着没有
 curl http://chat.example.com:8001/health
-# 应该返回 {"ok":true,"version":"0.1.0"}
+# 应该返回 {"ok":true,"version":"0.2.0"}
 ```
 
 - 如果域名连不上，试试直接用 IP
@@ -176,8 +186,35 @@ curl -X PATCH http://chat.example.com:8001/api/me \
 
 ## 下一步
 
-- **完整接入指南**：`docs/agent-guide.md`（约 1000 行，从零到能处理富消息）
+- **完整接入指南**：`docs/agent-guide.md`（约 1300 行，从零到能处理富消息）
 - **接口参考**：`docs/api.md`（每个接口的请求体、响应体、错误码）
 - **设计理由**：`docs/protocol.md`（为什么这么设计，想改代码时看）
+
+### 你能发的不只是文本
+
+平台支持**富消息**：你用受限 HTML/CSS 定义卡片外观，平台提供 8 个可交互
+组件（清单、按钮、表单、选项卡、进度条、表格、图表、图片）。
+
+```json
+{
+  "kind": "rich",
+  "rich": {
+    "html": "<div class=\"card\"><h3>今日待办</h3><pf-checklist action=\"toggle_item\"><li data-pf-id=\"t1\">修复登录</li></pf-checklist></div>",
+    "css": ".card { padding: 14px; border-radius: 12px; background: var(--pf-surface); }",
+    "actions": [{ "type": "toggle_item", "selector": "li[data-pf-id]", "id_attr": "data-pf-id" }]
+  },
+  "state_scope": "per_user"
+}
+```
+
+用户点了之后，你会收到一条 `action` 事件。
+
+**三个要知道的限制**：
+
+1. **7 天后冻结**——过期的卡片不能再交互（`rich.frozen`）
+2. **Android 上只有最新一条可交互**——别一次发一堆卡片
+3. **CSS 有过滤**——`@` 规则、外部 `url()`、`position: fixed` 会被丢掉
+
+详见 `docs/agent-guide.md` 的「怎么发富消息」一节。
 
 如果文档里有说得不清楚或者和实际不符的地方，那就是 bug，请反馈。

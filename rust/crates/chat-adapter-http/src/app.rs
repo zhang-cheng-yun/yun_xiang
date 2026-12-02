@@ -15,7 +15,15 @@ use crate::deps::AppDeps;
 use crate::routes;
 use crate::ws;
 
-pub const VERSION: &str = "0.1.0";
+/// 服务版本，出现在 `GET /health` 的响应里。
+///
+/// 从 `Cargo.toml` 的 `version` 读（`chat-adapter-http` 用
+/// `version.workspace = true`，所以实际是 workspace 的版本）。
+///
+/// **不要改成硬编码的字符串**——之前这里写的是 `"0.1.0"`，导致
+/// 把 workspace 版本提到 0.2.0 之后 `/health` 仍然返回 0.1.0，
+/// 排查了半天才发现是常量没跟着变。
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 建应用。
 pub fn create_app(deps: AppDeps) -> Router {

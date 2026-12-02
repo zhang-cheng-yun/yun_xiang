@@ -655,7 +655,20 @@ private fun InviteDialog(
                     }
 
                     else -> {
-                        LazyColumn(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        // 只给 LazyColumn，不要再套 verticalScroll。
+                        //
+                        // LazyColumn 本身就是可滚动容器；再包一层 verticalScroll
+                        // 会让它拿到「无限高度」约束，运行时直接抛：
+                        //
+                        //   IllegalStateException: Vertically scrollable component
+                        //   was measured with an infinity maximum height constraints
+                        //
+                        // 这个崩溃只在「有好友可邀请」时出现——没有候选人的时候
+                        // 走的是上面 Text 分支，不会渲染 LazyColumn，所以看起来
+                        // 像是「有时能开有时闪退」。
+                        //
+                        // 高度上限由外层 Column 的 heightIn(max = 400.dp) 控制。
+                        LazyColumn {
                             items(state.candidates, key = { it.id }) { user ->
                                 Row(
                                     modifier = Modifier

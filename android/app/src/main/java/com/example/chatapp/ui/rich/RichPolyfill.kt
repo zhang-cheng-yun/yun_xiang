@@ -268,7 +268,12 @@ object RichPolyfill {
 
   function renderForm(node) {
     var wrap = el('div', 'pf-form');
-    var formId = idOf(node);
+    // formId 兜底成 "form"。
+    //
+    // AI 经常忘写 data-pf-id。服务端要求 form_id 非空，否则直接
+    // 返回 rich.invalid_action —— 用户看到的是「点了没反应」。
+    // 这里给一个固定值，保证没写 id 的表单也能提交。
+    var formId = idOf(node) || 'form';
     wrap.setAttribute('data-pf-id', formId);
 
     var fields = [];
@@ -295,11 +300,11 @@ object RichPolyfill {
       wrap.appendChild(field);
     });
 
-    var btn = el('button', 'pf-button');
-    btn.textContent = node.getAttribute('submit-label') || '提交';
-    btn.addEventListener('click', function() {
+    /** 提交：把所有字段的值打包成 JSON 字符串发给原生。 */
+    function submit() {
       var values = {};
       fields.forEach(function(f) { values[f.name] = f.node.value; });
+      console.log('[PF] 提交表单 ' + formId + ' 字段=' + JSON.stringify(values));
       var params = { id: formId };
       try {
         params.fields = JSON.stringify(values);
@@ -307,8 +312,49 @@ object RichPolyfill {
         params.fields = '{}';
       }
       fire('form', params);
-    });
-    wrap.appendChild(btn);
+    }
+
+    // ----------------------------------------------------------------
+    // 提交按钮
+    //
+    // 两种来源，优先级从高到低：
+    // 1. AI 在 pf-form 里自己写的 <pf-button>（可以用自定义文案）
+    // 2. 平台兜底的「提交」按钮
+    //
+    // 为什么要处理 1：AI 常写
+    //
+    //     <pf-form action="note">
+    //       <pf-input name="note"></pf-input>
+    //       <pf-button>扔给枢机</pf-button>
+    //     </pf-form>
+    //
+    // 之前的实现只取 pf-input，其他子元素全被丢掉——按钮直接消失，
+    // 用户以为是自己点错了。
+    //
+    // 注意：pf-button 在 pf-form 内部时**触发 form_submit**，
+    // 不是 button_click。它在语义上就是这个表单的提交动作。
+    // ----------------------------------------------------------------
+    var innerButtons = node.querySelectorAll('pf-button');
+
+    if (innerButtons.length > 0) {
+      Array.prototype.forEach.call(innerButtons, function(b) {
+        var btn = el('button', 'pf-button');
+        // textContent 取按钮上的文字；没有就退回默认
+        btn.textContent = (b.textContent || '').trim() || '提交';
+        if (b.getAttribute('variant') === 'secondary') {
+          btn.className += ' secondary';
+        }
+        btn.addEventListener('click', submit);
+        wrap.appendChild(btn);
+      });
+    } else {
+      var fallback = el('button', 'pf-button');
+      // submit-label 不在 HTML 属性白名单里，实际取不到；
+      // 兜底成「提交」。要自定义文案请用上面的 pf-button。
+      fallback.textContent = node.getAttribute('submit-label') || '提交';
+      fallback.addEventListener('click', submit);
+      wrap.appendChild(fallback);
+    }
 
     return wrap;
   }
@@ -485,13 +531,31 @@ object RichPolyfill {
   // ------------------------------------------------------------------
 
   function polyfill() {
+    // 打印 body 的 class，确认冻结状态。
+    //
+    // frozen 时 RichHtml.build 会写 <body class="pf-frozen">，CSS 里
+    // 那条 pointer-events: none 会让整个 WebView 不响应点击。
+    // 排查「点了没反应」时这是第一个要看的东西——比猜坐标快得多。
+    console.log('[PF] body.className=' + (document.body ? document.body.className : '(null)'));
+
+    // 顺序有讲究：PF-FORM 必须排在 PF-BUTTON 前面。
+    //
+    // renderForm 会把 pf-form 整个替换成一个 div，替换时它自己处理
+    // 内部的 pf-input 和 pf-button。所以 pf-form 必须先跑，否则：
+    //
+    //   1. PF-BUTTON 先把表单里的 <pf-button> 换成 <button class="pf-button">
+    //   2. PF-FORM 再跑时 querySelectorAll('pf-button') 找不到任何东西
+    //   3. 于是走了兜底分支，AI 自定义的按钮文案（如「扔给枢机」）丢失
+    //
+    // 这个 bug 只在「AI 在表单里写自定义按钮」时出现，很难从界面看出来
+    // ——按钮还在，只是文字变成了默认的「提交」。
     var renames = {
+      'PF-FORM': renderForm,
       'PF-CHECKLIST': renderChecklist,
       'PF-BUTTON': renderButton,
       'PF-PROGRESS': renderProgress,
       'PF-TABLE': renderTable,
       'PF-IMAGE': renderImage,
-      'PF-FORM': renderForm,
       'PF-TABS': renderTabs,
       'PF-CHART': renderChart
     };

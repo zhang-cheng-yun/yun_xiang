@@ -32,6 +32,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 
 /** 最多拉多少条富消息的交互状态。 */
 private const val RICH_STATE_FETCH_MAX = 30
@@ -558,10 +559,37 @@ class ChatViewModel(
                 put("button_id", JsonPrimitive(payload["id"] ?: ""))
             }
 
-            "form" -> "form_submit" to kotlinx.serialization.json.buildJsonObject {
-                put("form_id", JsonPrimitive(payload["id"] ?: ""))
-                // fields 暂时留空：polyfill 第一版不做表单
-                put("fields", kotlinx.serialization.json.JsonObject(emptyMap()))
+            "form" -> {
+                // form_id 兜底。
+                //
+                // 正常情况下来自 pf-form 的 data-pf-id。但 AI 经常忘写
+                // 这个属性——服务端的 require_str 遇到空字符串会直接返回
+                // rich.invalid_action（400），用户看到的就是「点了没反应，
+                // AI 说没收到」。
+                //
+                // 用一个固定的兜底值，让「没有 id 的表单」也能提交。
+                // 状态会存在 values["form"] 下面，不会和别的表单冲突
+                // （一张卡片上极少有两个匿名表单）。
+                val formId = payload["id"]?.takeIf { it.isNotBlank() } ?: "form"
+
+                // fields 是 polyfill 用 JSON.stringify 包好的字符串，
+                // 这里必须解回对象再发。
+                //
+                // 之前这里是写死的 JsonObject(emptyMap())，导致
+                // **用户填的内容全部丢失**，服务端只能收到空对象。
+                val fields = try {
+                    kotlinx.serialization.json.Json
+                        .parseToJsonElement(payload["fields"] ?: "{}")
+                        .jsonObject
+                } catch (e: Exception) {
+                    Log.w("ChatViewModel", "表单字段不是合法 JSON: ${payload["fields"]}")
+                    kotlinx.serialization.json.JsonObject(emptyMap())
+                }
+
+                "form_submit" to kotlinx.serialization.json.buildJsonObject {
+                    put("form_id", JsonPrimitive(formId))
+                    put("fields", fields)
+                }
             }
 
             "input" -> "text_input" to kotlinx.serialization.json.buildJsonObject {

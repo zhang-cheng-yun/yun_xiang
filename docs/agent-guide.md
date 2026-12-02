@@ -1276,6 +1276,19 @@ chat bridge --conv <id>
        sleep(3)
    ```
 
+   ⚠️ **首次拉历史别只传 `limit`。**
+
+   `after_seq` 默认 0，服务端是 `ORDER BY seq ASC LIMIT ?`，所以只传
+   `limit` 拿到的是 **seq 最小的那批**——最早的消息，最新的反而看不到。
+   想先看最新一页，用 `before_seq`：
+
+   ```
+   GET /api/conversations/{id}/messages?before_seq=999999&limit=50
+   ```
+
+   这只是「取 seq < 999999 的最后 50 条」。拿到之后把 `last_seq` 设成
+   这页里最大的 seq，后续就用 `after_seq` 增量。
+
 ---
 
 ## 下一步

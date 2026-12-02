@@ -20,14 +20,21 @@ pub trait MessageStore: Send + Sync {
 
     /// 按 seq 升序返回。
     ///
-    /// - `after_seq`：只返回 seq 严格大于它的消息（游标分页）
+    /// - `after_seq`：只返回 seq 严格大于它的消息（往后翻，增量拉取）
+    /// - `before_seq`：只返回 seq 严格小于它的消息（往前翻，看更早的历史）。
+    ///   `Some` 时走降序取最近 N 条的路径，但**返回结果仍是升序**——
+    ///   调用方拿到的永远是「老的在前」。
     /// - `limit`：最多返回多少条
     /// - `since_ts`：只返回 `created_at >= since_ts` 的消息。用于
     ///   `history_visibility = after_join` 的会话——新成员看不到入群前的消息。
+    ///
+    /// 两个游标同时给时 `before_seq` 优先（往前翻是有上下文的操作，
+    /// `after_seq` 在这种场景下没有意义）。
     async fn list_history(
         &self,
         conversation_id: &ConversationId,
         after_seq: i64,
+        before_seq: Option<i64>,
         limit: i64,
         since_ts: Option<chat_domain::shared::Timestamp>,
     ) -> Result<Vec<Message>>;

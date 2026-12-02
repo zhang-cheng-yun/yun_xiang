@@ -195,24 +195,52 @@ impl MessageStore for SqliteMessageStore {
         &self,
         conversation_id: &ConversationId,
         after_seq: i64,
+        before_seq: Option<i64>,
         limit: i64,
         since_ts: Option<chat_domain::shared::Timestamp>,
     ) -> Result<Vec<Message>> {
         // since_ts 为 None 时用一个不可能达到的负数，避免写两条 SQL。
         let since = since_ts.map(|t| t.as_millis()).unwrap_or(i64::MIN);
 
-        let rows = sqlx::query(
-            "SELECT * FROM messages
-             WHERE conversation_id = ? AND seq > ? AND created_at >= ?
-             ORDER BY seq ASC LIMIT ?",
-        )
-        .bind(conversation_id.as_str())
-        .bind(after_seq)
-        .bind(since)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| storage_error("读历史", e))?;
+        let rows = match before_seq {
+            // 往前翻：取 seq < before_seq 的最后 N 条。
+            //
+            // 为什么用 ORDER BY seq DESC：要的是「紧挨着 before_seq 的那 N 条」，
+            // 不是「seq 最小的 N 条」。升序 + LIMIT 会拿到最早的那批，
+            // 正好是要避免的行为。
+            //
+            // 取完再 reverse，保证对外永远是「老的在前」。
+            Some(before) => {
+                let mut rows = sqlx::query(
+                    "SELECT * FROM messages
+                     WHERE conversation_id = ? AND seq < ? AND created_at >= ?
+                     ORDER BY seq DESC LIMIT ?",
+                )
+                .bind(conversation_id.as_str())
+                .bind(before)
+                .bind(since)
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| storage_error("读历史（往前翻）", e))?;
+                rows.reverse();
+                rows
+            }
+
+            // 往后翻（默认）：原有的增量语义，不变。
+            None => sqlx::query(
+                "SELECT * FROM messages
+                 WHERE conversation_id = ? AND seq > ? AND created_at >= ?
+                 ORDER BY seq ASC LIMIT ?",
+            )
+            .bind(conversation_id.as_str())
+            .bind(after_seq)
+            .bind(since)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| storage_error("读历史", e))?,
+        };
 
         rows.iter().map(row_to_message).collect()
     }
@@ -424,7 +452,7 @@ mod tests {
         }
         let history = ctx
             .store
-            .list_history(&ConversationId::new("c1"), 0, 100, None)
+            .list_history(&ConversationId::new("c1"), 0, None, 100, None)
             .await
             .unwrap();
         let seqs: Vec<i64> = history.iter().map(|m| m.seq).collect();

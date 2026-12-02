@@ -153,12 +153,24 @@ impl ListHistory {
         actor_id: &UserId,
         conversation_id: &ConversationId,
         after_seq: i64,
+        before_seq: Option<i64>,
         limit: i64,
     ) -> Result<Vec<MessageView>> {
         let conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
         let membership = self.convs.get_membership(conversation_id, actor_id).await?;
         if !can_read(membership.as_ref()) {
             return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
+        }
+
+        // before_seq 也要挡负数——否则 seq < -1 什么都查不到，
+        // 用户看到的是「消息全没了」而不是一个参数错误。
+        if let Some(before) = before_seq {
+            if before < 0 {
+                return Err(AppError::validation(
+                    msg::INVALID_SEGMENTS,
+                    "before_seq 不能是负数",
+                ));
+            }
         }
 
         let window = history_window(after_seq, limit, self.limits.messages_per_page_max as i64)?;
@@ -172,7 +184,13 @@ impl ListHistory {
 
         let messages = self
             .msgs
-            .list_history(conversation_id, window.after_seq, window.limit, since_ts)
+            .list_history(
+                conversation_id,
+                window.after_seq,
+                before_seq,
+                window.limit,
+                since_ts,
+            )
             .await?;
 
         let mut views = Vec::with_capacity(messages.len());

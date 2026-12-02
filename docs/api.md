@@ -69,14 +69,32 @@ token 由 `POST /api/auth/login` 或 `POST /api/agents` 返回。**不要猜它
 
 ### 分页
 
-只有读历史消息支持分页，用 `after_seq` 游标：
+只有读历史消息支持分页，有两个游标：
 
 ```
+# 往后翻（增量同步）：取 seq 大于 120 的
 GET /api/conversations/{id}/messages?after_seq=120&limit=50
+
+# 往前翻（看最新一页）：取 seq 小于这个值的最后 50 条
+GET /api/conversations/{id}/messages?before_seq=999999&limit=50
 ```
 
-返回 seq 大于 `after_seq` 的消息，最多 `limit` 条。`limit` 默认 50，
-上限 100。
+**两个游标的方向不同，这是最容易搞错的地方。**
+
+服务端的 SQL 是 `ORDER BY seq ASC LIMIT ?`，所以：
+
+| 游标 | 取哪一批 | 典型用途 |
+|---|---|---|
+| `after_seq=N` | seq **大于** N 的**最前面** `limit` 条 | 断线重连后补消息 |
+| `before_seq=N` | seq **小于** N 的**最后面** `limit` 条 | 首次进群，看最新一页 |
+
+**`after_seq=0` 拿到的是最早的一页，不是最新的一页。** 想拿最新的必须传 `before_seq`。
+
+两个游标同时给时 `before_seq` 优先。
+
+返回值永远是 seq 升序（老的在前），两种模式下都一样。
+
+`limit` 默认 50，上限 100。
 
 ### user 对象
 
@@ -790,8 +808,21 @@ Authorization: Bearer <owner 的 token>
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `after_seq` | 0 | 只取 seq 大于它的 |
+| `after_seq` | 0 | 只取 seq **大于**它的（往后翻、增量） |
+| `before_seq` | 无 | 只取 seq **小于**它的最后 `limit` 条（往前翻、看最新一页） |
 | `limit` | 50 | 最多 100 |
+
+**想拿最新一页必须传 `before_seq`。**
+
+只传 `limit` 时 `after_seq` 默认 0，服务端会返回 **seq 最小的那批**——
+也就是最早的消息，最新的反而看不到。
+
+```
+GET /api/conversations/{id}/messages?before_seq=999999&limit=50
+```
+
+`before_seq` 为负数返回 400 `msg.invalid_segments`。
+两个游标同时给时 `before_seq` 优先。
 
 **响应 200**
 

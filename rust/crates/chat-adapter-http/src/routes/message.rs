@@ -34,6 +34,12 @@ pub fn router() -> Router<AppDeps> {
 struct ListQuery {
     #[serde(default)]
     after_seq: i64,
+    /// 往前翻：只取 seq 严格小于它的消息。
+    ///
+    /// 不传就是原来的「往后增量」语义。传了就走「取最近的 N 条」，
+    /// 客户端首次进群时用它拉最新的一页——否则会拿到最早的一页。
+    #[serde(default)]
+    before_seq: Option<i64>,
     #[serde(default = "default_limit")]
     limit: i64,
 }
@@ -54,6 +60,7 @@ async fn list(
             &authed.claims.user_id,
             &ConversationId::new(conversation_id),
             query.after_seq,
+            query.before_seq,
             query.limit,
         )
         .await

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -135,6 +136,16 @@ fun GroupDetailScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            // navigationBarsPadding 必须加。
+                            //
+                            // Scaffold 的 contentWindowInsets 只作用于内容区，
+                            // 不会给 bottomBar 里的东西加 inset——所以不加这行的话
+                            // 「退出群聊 / 解散群聊」会被手机底部的三键导航栏盖住
+                            // 下半截，点不到也看不全。
+                            //
+                            // 顺序：先 navigationBarsPadding 再 padding，
+                            // 这样内边距落在安全区之上，按钮不会被挤到导航栏里。
+                            .navigationBarsPadding()
                             .padding(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {

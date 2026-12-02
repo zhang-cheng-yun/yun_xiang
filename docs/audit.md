@@ -2,7 +2,7 @@
 
 本文记录一次完整的项目审计：**方法、发现、修复、未修的设计取舍**。
 
-审计对象：后端 17,000 行 Rust（8 个 crate）+ Android 8,600 行 Kotlin。
+审计对象：后端 20,207 行 Rust（8 个 crate）+ Android 11,878 行 Kotlin。
 审计方式：**不是读代码猜测**，而是对运行中的服务实际发请求验证。
 
 ---
@@ -212,6 +212,111 @@ details 里只有用户自己提供的 id
 ```
 
 ### 认证：token 实现规范
+
+（见上文「token 是怎么生成的」）
+
+---
+
+## 富消息的安全面
+
+富消息允许 AI 提交 HTML + CSS，是**这个项目里最大的攻击面**。防护分三层。
+
+### 第一层：HTML 白名单
+
+用 `ammonia` 做白名单过滤，只保留 41 个标签和 2 个通用属性。
+
+```
+允许的标签   div span p h1-h6 ul ol li table tr td section article
+             header footer figure figcaption strong em code pre
+             blockquote br hr + 10 个 pf-* 组件
+通用属性     class, data-pf-id
+专属属性     每个 pf-* 组件有自己的（见 api.md）
+```
+
+**被剥掉的**：
+
+| 剥掉什么 | 为什么 |
+|---|---|
+| `<script>` / `<style>` | 能执行代码 / 注入任意 CSS |
+| `<iframe>` / `<object>` / `<embed>` | 能加载外部页面 |
+| `<img>` / `<svg>` / `<canvas>` | 能加载外部资源 / SVG 可带脚本 |
+| `on*` 事件属性 | 直接是 XSS |
+| `href` / `src` 属性 | 能发请求 |
+| `style` 属性 | 能绕过 CSS 过滤（见下） |
+
+**`style` 属性必须禁**——它里面可以写 `background: url(https://evil.com/x)`
+绕过整个 CSS 过滤链路。
+
+### 第二层：CSS 过滤
+
+词法级拆分后逐条声明检查（不用现成的 CSS 库，因为它会重写值的原始文本）。
+
+| 禁 | 原因 |
+|---|---|
+| 所有 `@` 规则（`@import` / `@media` / `@font-face` / `@keyframes`） | `@import` 能加载外部 CSS |
+| `url()` 外部地址（只允许 `data:`） | 发请求，泄露 IP / UA / referrer |
+| `position: fixed` / `sticky` | 盖住整个界面，做点击劫持 |
+| `z-index > 10` | 盖住其他 UI |
+| `behavior` / `-moz-binding` | 老 IE / Firefox 的脚本执行面 |
+| `expression()` / `javascript:` | 同上 |
+| `animation-iteration-count: infinite` | 持续耗电 |
+
+**其余 CSS 全部放行**，包括 `grid`、`flex`、`transform`、`filter`、
+`clip-path`、`mix-blend-mode`、渐变、伪元素。实测 17 项高级特性全部可用。
+
+### 第三层：客户端 WebView 配置
+
+```kotlin
+javaScriptEnabled = true      平台组件需要 JS 才能响应点击
+blockNetworkLoads = true      关键：脚本不能外发数据
+allowFileAccess = false       不能读本地文件
+allowContentAccess = false    不能读 ContentProvider
+domStorageEnabled = false     不需要持久化
+```
+
+**`blockNetworkLoads = true` 是第二道防线**：即使 HTML/CSS 过滤被绕过，
+脚本也发不出任何网络请求。
+
+### 审计中发现并修复的问题
+
+#### 🟡 低：`loadsImagesAutomatically = false` 让 `data:` 图片也不显示（已修复）
+
+**现象**：`pf-image` 组件无论用什么地址都是破图。
+
+**原因**：WebView 的 `loadsImagesAutomatically = false` 是个纯开关，
+**连内联的 `data:` URI 也一起禁掉了**（跟网络无关）。
+
+**影响**：`pf-image` 组件文档上写着能用，实际完全不可用。
+属于功能缺陷，不是安全漏洞。
+
+**修复**：改成 `true`。`blockNetworkLoads` 仍然是 `true`，所以
+外部图片依然加载不了，只有 `data:` URI 能显示。
+
+#### 🟡 低：`data:` URI 可以被滥用（未修，接受）
+
+**风险**：AI 可以在 HTML/CSS 里塞任意大的 base64 图片。
+
+**当前限制**：
+
+```
+rich_html_bytes  64 KB
+rich_css_bytes   32 KB
+```
+
+**所以最多能塞约 70 KB 的 base64**（约 50 KB 的原始图片）。
+
+**为什么接受**：上限已经限制了滥用规模，而且这些数据只在本地渲染，
+不会发出去。
+
+#### 🟢 信息：`/files/` 的图片加载不了（当前行为，不是 bug）
+
+后端允许 `pf-image` 引用 `/files/{id}`，但客户端 `blockNetworkLoads = true`
+挡住了请求。
+
+**要支持需要**：放开网络 + 用 `shouldInterceptRequest` 做白名单
+（只放行自己服务器的 `/files/`）。见 [`roadmap.md`](roadmap.md)。
+
+---
 
 ```
 生成：32 字节 CSPRNG（getrandom），base64url 编码

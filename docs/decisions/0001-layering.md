@@ -20,10 +20,20 @@
 三条硬规则：
 
 1. 上层调下层，下层绝不调上层。
-2. 上层只 import 下层的接口。
+2. 上层只依赖下层的接口。
 3. 同层模块之间不直接调用，跨模块协作由上一层编排。
 
-由 `import-linter` 在 CI 里强制，违反即失败。
+**怎么强制**（实现语言换过一次，强制手段变了两次，规则没变）：
+
+| 时期 | 实现 | 强制手段 |
+|---|---|---|
+| 2026-11-22 起 | Python | `import-linter` 在 CI 里检查 import 方向，违反即失败 |
+| 2026-11-28 起 | Rust | **Cargo 的 crate 边界**：上层 crate 在 `Cargo.toml` 里依赖下层，反向依赖物理上写不出来 |
+
+Rust 版比 Python 版更强：`import-linter` 是事后检查，crate 边界是编译期不可能。
+
+**同层模块的独立性（规则 3）在 Rust 版只是约定**，没有工具强制。
+详见 [`../architecture/layers.md`](../architecture/layers.md) 第五节。
 
 ## 备选方案
 

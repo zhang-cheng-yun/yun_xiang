@@ -67,7 +67,7 @@
 
 ### 3.1 能力层 → 应用层
 
-全部定义在 `src/chatsrv/capability/interfaces/`，只有 `Protocol`，没有实现。
+全部定义在 `rust/crates/chat-capability/src/`，只有 trait，没有实现。
 
 | 接口 | 方法 | 说明 |
 |---|---|---|
@@ -105,43 +105,53 @@
 
 ### 3.3 应用层 → 接入层
 
-每个用例一个类（用户已确认的默认选择）。构造时接收依赖，调用时只接收业务参数。
+每个用例一个结构体（用户已确认的默认选择）。构造时接收依赖，调用时只接收业务参数。
 
-```
-RegisterUser(users, ids, clock)   -> __call__(handle, password, display_name) -> User
-Login(users, tokens, clock)       -> __call__(handle, password) -> TokenPair
-SendMessage(convs, msgs, events, clock, ids)
-                                  -> __call__(actor_id, conv_id, draft) -> Message
-...
+```rust
+RegisterUser::new(users, ids, clock).execute(handle, password, display_name) -> User
+Login::new(users, tokens, clock).execute(handle, password) -> TokenPair
+SendMessage::new(convs, msgs, events, clock, ids)
+    .execute(actor_id, conv_id, draft) -> Message
 ```
 
-完整清单在 `docs/protocol.md` 的"应用层用例"一节。
+完整清单在 `docs/protocol.md` 的「应用层用例」一节。
 
 ### 3.4 接入层 → 外部客户端
 
-| 模块 | 对外暴露 |
+| crate | 对外暴露 |
 |---|---|
-| `human_http` | 渲染友好的 REST 端点 |
-| `agent_http` | 机器友好的 REST 端点 |
-| `agent_cli` | `chat` 命令，全部支持 `--json` |
-| `websocket` | WS 事件流 |
-| `shared` | 各通道共用的依赖契约（`AppDeps`）、错误码映射、序列化 |
-| `app` | **装配点**：把四个通道挂到同一个 FastAPI 实例上，并托管前端静态文件 |
+| `chat-adapter-http` | REST 端点 + WebSocket（`/api/ws`） |
+| `chat-adapter-cli` | `chat` 命令，全部支持 `--json` |
+| `chatsrv` | **组合根**：装配所有实现，启动进程 |
 
-#### 为什么要有 `shared` 和 `app`
+**注意 `chat-adapter-cli` 的依赖关系**（见它的 `Cargo.toml`）：
 
-四个通道之间必须互不依赖（S3 契约），但它们需要共同的东西：
+```
+chat-adapter-cli → chat-common, chat-domain
+```
 
-- 都要拿到同一组依赖 → `AppDeps` 放 `shared/deps.py`
-- 都要用同一种 JSON 形状 → 序列化放 `shared/serializers.py`
-- 都要把错误码映射成状态码 → `shared/errors.py`
+**它不依赖 `chat-application`**。因为 CLI 是个 **HTTP 客户端**——
+它不直接调用用例，而是发 HTTP 请求给服务端。所以它只需要领域层的
+类型定义（用来序列化请求和解析响应）。
 
-而"把它们装到一起"这件事本身必须有个地方做。如果放在 `human_http`
-里，`human_http` 就要 import `websocket`，S3 立刻失败。
+**WebSocket 在 `chat-adapter-http` 里**，不是一个独立的 crate。
+理由是它和 HTTP 共享同一套认证、依赖装配、错误映射，拆开反而要
+复制这些东西。
 
-所以装配单独放在 `adapter/app.py`。它不在 S3 的检查列表里，是接入层
-唯一允许"看到全部通道"的模块。这和组合根 `wiring.py` 是同一个思路：
-装配点必须显式、唯一、名字就叫装配。
+### 3.5 组合根的职责
+
+`chatsrv` 是唯一 import 所有实现的 crate：
+
+```rust
+// crates/chatsrv/src/main.rs 大致结构
+let store = SqliteStore::open(...)?;          // 能力层实现
+let deps = AppDeps::new(store, event_bus);     // 组装
+let app = chat_adapter_http::router(deps);     // 接入层
+axum::serve(listener, app).await?;
+```
+
+**接入层不 import 组合根**（否则形成循环）。接入层自己声明它需要的
+依赖（`AppDeps` 结构体），由组合根构造后传进去。
 
 ---
 
@@ -153,65 +163,130 @@ SendMessage(convs, msgs, events, clock, ids)
 
 | 域 | 领域层 | 应用层 |
 |---|---|---|
-| identity | `domain/identity` | `application/identity` |
-| conversation | `domain/conversation` | `application/conversation` |
-| messaging | `domain/messaging` | `application/messaging` |
-| richtext | `domain/richtext` | `application/richtext` |
-| interaction | `domain/interaction` | `application/interaction` |
-| preference | `domain/preference` | `application/preference` |
-| presence | `domain/presence` | `application/presence` |
+| identity | `chat_domain::identity` | `chat_application::identity` |
+| friendship | `chat_domain::friendship` | `chat_application::friendship` |
+| conversation | `chat_domain::conversation` | `chat_application::conversation` |
+| messaging | `chat_domain::messaging` | `chat_application::messaging` |
+| richtext | `chat_domain::richtext` | `chat_application::richtext` |
+| interaction | `chat_domain::interaction` | `chat_application::interaction` |
+| attachment | `chat_domain::attachment` | `chat_application::attachment` |
+| preference | `chat_domain::preference` | `chat_application::preference` |
+| presence | `chat_domain::presence` | `chat_application::presence` |
 
 ### 4.2 同层模块之间不互相调用
 
 具体体现：
 
-- `domain.messaging` 不能 import `domain.conversation`。它不知道"成员"是什么。
-- 应用层的 `send_message` 同时用到两者：先调 `conversation.can_send`，再调
-  `messaging.validate_draft`，再调 `MessageStore.append`。
+- `chat_domain::messaging` 不能 use `chat_domain::conversation`。
+  它不知道「成员」是什么。
+- 应用层的 `SendMessage` 同时用到两者：先调 `conversation.can_send`，
+  再调 `messaging.validate_draft`，再调 `MessageStore::append`。
 - 跨模块的协作**在上一层完成**，不在同层完成。
 
 好处：改 `conversation` 的权限规则时，`messaging` 的测试完全不受影响。
 
-**唯一例外：`domain/shared`。** 它只放标识符和 `RichContent`，不放规则。
+**唯一例外：`chat_domain::shared`。** 它只放标识符和 `RichContent`，不放规则。
 
-### 4.3 模块的对外接口是 `__init__.py`
+### 4.3 模块的对外接口是 `mod.rs` 的 `pub use`
 
-模块外只能 import `__init__.py` 里导出的名字，不能
-`from chatsrv.domain.richtext.html_filter import ...`。
+模块外只能 use `mod.rs` 里 re-export 的名字，不能直接 use 内部文件：
+
+```rust
+// ✅ 可以
+use chat_domain::richtext::HtmlFilter;
+
+// ❌ 不可以（内部实现细节）
+use chat_domain::richtext::html_filter::clean;
+```
+
+**这一条靠约定，没有工具强制**（Rust 没有 `import-linter` 的等价物）。
+Code review 时要注意。
 
 ---
 
-## 五、依赖规则（由工具强制）
+## 五、依赖规则
 
-| 规则 | 内容 |
-|---|---|
-| R1 | 领域层不能 import 能力层、应用层、接入层 |
-| R2 | 能力接口层不能 import 能力实现层、应用层、接入层 |
-| R3 | 能力实现层不能 import 应用层、接入层 |
-| R4 | 应用层不能 import 接入层、能力实现层 |
-| R5 | 接入层不能 import 能力实现层 |
-| R6 | 公共层不能 import 任何业务模块 |
-| S1 | 领域层七个模块互相独立 |
-| S2 | 应用层七个模块互相独立 |
-| S3 | 接入层四个通道互相独立 |
-| S4 | 能力层十四个接口互相独立 |
+| 规则 | 内容 | 怎么保证 |
+|---|---|---|
+| R1 | 领域层不能依赖能力层、应用层、接入层 | **Cargo 强制** |
+| R2 | 能力层（trait）不能依赖能力实现层、应用层、接入层 | **Cargo 强制** |
+| R3 | 能力实现层不能依赖应用层、接入层 | **Cargo 强制** |
+| R4 | 应用层不能依赖接入层 | **Cargo 强制** |
+| R5 | 接入层不能依赖能力实现层 | **Cargo 强制** |
+| R6 | 公共层不能依赖任何业务模块 | **Cargo 强制** |
+| S1–S4 | 同层各模块互相独立 | ⚠️ **靠约定** |
 
-配置在 `server/pyproject.toml` 的 `[tool.importlinter]`，用 `lint-imports` 执行。
-CI 和本地 `pytest` 都会跑，**违反即失败**。
+### R1–R6 为什么是强制的
 
-### 为什么接口层会 import 领域层
+**Rust 的 crate 就是一个依赖单元**。`chat-domain` 的 `Cargo.toml` 里
+没有 `chat-application`，那它就**物理上写不出** `use chat_application::...`——
+编译器直接报错。
 
-`UserStore.create(user: User)` 里的 `User` 来自 `domain.identity`。这是
-**类型引用**，不是逻辑依赖。领域层不 import 能力层，所以没有循环。
+这比 Python 的 `import-linter` 更强：后者是事后检查，前者是编译期不可能。
 
-### 为什么接入层不 import 组合根
+**实际依赖图**（从各 crate 的 `Cargo.toml` 读出来的）：
 
-`chatsrv.wiring` 需要 import 所有实现来装配。如果接入层 import 它，
-import-linter 会把 `adapter -> wiring -> capability.implementations`
-这条传递链算成"接入层依赖能力层实现"，R5 失败。
+```
+chat-common          （无 chat-* 依赖）
+chat-domain       →  chat-common
+chat-capability   →  chat-common, chat-domain
+chat-store-sqlite →  chat-common, chat-domain, chat-capability
+chat-application  →  chat-common, chat-domain, chat-capability
+chat-adapter-http →  chat-common, chat-domain, chat-capability, chat-application
+chat-adapter-cli  →  chat-common, chat-domain            ← 只到领域层
+chatsrv           →  chat-common, chat-domain, chat-capability, chat-application
+```
 
-所以接入层自己声明一个 `AppDeps` Protocol（`adapter/human_http/deps.py`），
-组合根构造的对象在结构上满足它。
+**`chat-adapter-cli` 只依赖到领域层**，因为它是 HTTP 客户端，
+不直接调用用例（见 3.4）。
+
+### S1–S4 为什么只是约定
+
+**同一个 crate 内部的 `mod` 之间，Rust 不阻止互相 `use`。**
+
+Python 版有 `import-linter` 检查同层模块独立性（S1–S4），
+Rust 版**没有等价工具**。
+
+**现状**：
+
+```
+R1–R6  编译期强制，违反就编译不过
+S1–S4  靠 code review 和开发者自觉
+```
+
+**如果以后要强制 S1–S4**，有两个选择：
+
+1. 把每层拆成多个 crate（`chat-domain-identity`、`chat-domain-messaging`…）
+   —— 强制力最强，但 crate 数量从 8 个涨到 30+ 个，编译变慢
+2. 用 `cargo-deny` 或自定义的 lint 脚本扫 `use` 语句
+   —— 轻量，但是事后检查
+
+**当前选择「不强制」**：模块间的边界在文档里写清楚，靠 review 保证。
+理由是这个项目的模块划分很清晰（按业务域），实际很少出现跨模块误用。
+
+### 为什么接口层会 use 领域层
+
+```rust
+trait UserStore {
+    fn create(&self, user: User) -> Result<()>;
+    //                  ^^^^ 来自 chat_domain::identity
+}
+```
+
+这是**类型引用**，不是逻辑依赖。领域层不依赖能力层，所以没有循环。
+
+### 为什么接入层不依赖组合根
+
+`chatsrv` 需要依赖所有实现来装配。如果接入层依赖它，就形成：
+
+```
+chat-adapter-http → chatsrv → chat-store-sqlite
+```
+
+这条链等于「接入层依赖能力实现」，违反 R5。
+
+所以接入层自己声明它需要的依赖（`AppDeps` 结构体），
+由组合根构造后传进去。**依赖方向反转了**。
 
 ---
 
@@ -223,25 +298,35 @@ import-linter 会把 `adapter -> wiring -> capability.implementations`
 | 能力层（内存实现） | 单元测试 | 无 |
 | 能力层（SQLite 实现） | 集成测试 | 临时数据库文件 |
 | 应用层 | 单元测试 + 注入内存实现 | 不需要数据库、不需要网络 |
-| 接入层 | TestClient / subprocess | 组装一个 `AppDeps` |
-| 架构 | `lint-imports` | 无 |
+| 接入层 | 起进程 + 发真实 HTTP 请求 | 组装一个 `AppDeps` |
+| 层间依赖 | **`cargo build` 会失败** | 无 |
+| 同层模块 | 靠 review | — |
 
 **判据**：把 SQLite 实现换成内存实现，应用层和接入层代码一行不改，
 全部测试照样通过。做不到就说明接口没切干净。
+
+**现状**：`chat-store-memory` 存在，`chat-store-sqlite` 和它跑同一组
+测试（`crates/chat-store-sqlite/tests/cross_implementation.rs`）。
+
+**领域层的 golden tests**：`crates/chat-domain/tests/golden_*.rs`，
+10 个文件，覆盖 HTML/CSS 净化、消息、会话、身份、附件、富消息等。
+这些测试的输出和 Python 版逐字节对齐（迁移时的对照基准）。
 
 ---
 
 ## 七、常见错误
 
-**在应用层写 SQL。** 应该新增一个能力层接口，在能力层实现。
+**在应用层写 SQL。** 应该新增一个能力层 trait，在能力层实现。
 
-**在接入层算业务规则。** 比如在 HTTP 处理函数里判断"是不是群主"。
+**在接入层算业务规则。** 比如在 HTTP 处理函数里判断「是不是群主」。
 应该调到应用层用例，由领域层的 `can_*` 判定。
 
-**两个领域模块互相 import。** 说明边界划错了。要么把共用部分放进
-`domain/shared`（如果只是数据形状），要么把协作提到应用层（如果涉及规则）。
+**两个领域模块互相 use。** 说明边界划错了。要么把共用部分放进
+`chat_domain::shared`（如果只是数据形状），要么把协作提到应用层
+（如果涉及规则）。
 
-**为了"方便"让上层 import 下层实现。** `import-linter` 会抓住，
-不要绕过它。
+**为了「方便」让上层依赖下层实现。** Rust 会直接编译不过（R5），
+不要试图通过加 `dev-dependencies` 绕过。
 
-**往 `common` 里放业务类型。** 只要出现"消息""会话"这类词，就是放错了。
+**往 `chat-common` 里放业务类型。** 只要出现「消息」「会话」这类词，
+就是放错了。`chat-common` 只有配置、错误码、序列化工具。

@@ -926,6 +926,132 @@ data:image/png;base64,iVBORw0KGgo...
 
 ## 五、富消息
 
+### 平台组件
+
+`rich.html` 里可以用的自定义标签。**每个都由平台渲染**，AI 只提供数据和语义。
+
+| 标签 | 专属属性 | 用途 |
+|---|---|---|
+| `pf-checklist` | `action`, `scope` | 可勾选清单（子元素是带 `data-pf-id` 的 `li`） |
+| `pf-button` | `action`, `variant` | 按钮（`variant` 为 `secondary` 时是次要样式） |
+| `pf-form` | `action` | 表单容器（子元素是 `pf-input`） |
+| `pf-input` | `name`, `placeholder`, `type` | 输入框（`type` 为 `textarea` 时是多行） |
+| `pf-table` | — | 表格（内部用普通 `table`/`tr`/`td` 结构） |
+| `pf-tabs` | `active` | 选项卡容器（子元素是 `pf-tab`） |
+| `pf-tab` | `label` | 单个选项卡 |
+| `pf-progress` | `value`, `max`, `label` | 进度条 |
+| `pf-image` | **`data-src`**, `alt`, `width` | 图片。**注意是 `data-src` 不是 `src`** |
+| `pf-chart` | `kind`, `label` | 图表，`kind` 只能是 `bar` / `line` / `pie` |
+
+**所有标签共用的属性**：`class`、`data-pf-id`。
+
+**其余 HTML 标签**（`div`、`span`、`p`、`h1`-`h6`、`ul`、`ol`、`li`、`table`、
+`section`、`strong`、`em`、`code`、`blockquote` 等）都可以用，用于排版。
+
+**不允许的标签**：`script`、`style`、`iframe`、`img`、`svg`、`canvas`、`form` 等。
+
+---
+
+#### `pf-checklist`
+
+```html
+<pf-checklist action="toggle_item">
+  <li data-pf-id="t1">修复登录页的样式错位</li>
+  <li data-pf-id="t2" data-checked="true">写周报</li>
+</pf-checklist>
+```
+
+`data-pf-id` 是条目标识，会出现在 `action` 事件的 `payload.item_id` 里。
+`data-checked="true"` 是初始状态（用户操作过之后以服务端存的状态为准）。
+
+---
+
+#### `pf-button`
+
+```html
+<pf-button action="button_click" data-pf-id="deploy">部署</pf-button>
+<pf-button action="button_click" data-pf-id="cancel" variant="secondary">取消</pf-button>
+```
+
+---
+
+#### `pf-form` + `pf-input`
+
+```html
+<pf-form action="form_submit" data-pf-id="newtask" submit-label="创建">
+  <pf-input name="title" placeholder="任务名称"></pf-input>
+  <pf-input name="note" placeholder="备注" type="textarea"></pf-input>
+</pf-form>
+```
+
+点提交时，所有字段的值打包成 `payload.fields`：
+
+```json
+{ "form_id": "newtask", "fields": { "title": "...", "note": "..." } }
+```
+
+---
+
+#### `pf-tabs` + `pf-tab`
+
+```html
+<pf-tabs>
+  <pf-tab label="概览">
+    <p>整体进度 65%</p>
+  </pf-tab>
+  <pf-tab label="风险">
+    <ul><li>接口未联调</li></ul>
+  </pf-tab>
+</pf-tabs>
+```
+
+**切换选项卡是纯前端行为**，不发请求、不产生 `action` 事件。
+
+---
+
+#### `pf-progress`
+
+```html
+<pf-progress value="65" max="100" label="总进度"></pf-progress>
+```
+
+---
+
+#### `pf-image`
+
+```html
+<pf-image data-src="/files/01M8K..." alt="封面" width="120"></pf-image>
+```
+
+`data-src` 只接受两种值：
+
+```
+/files/{id}          站内已上传的文件
+data:image/...       内联 base64
+```
+
+**外部地址会被整块丢弃**（防止用图片地址做数据外泄）。
+
+> **当前限制**：Android 客户端禁止了 WebView 的网络请求，所以
+> **`/files/` 的图片加载不出来**，只有 `data:` URI 能显示。
+> 详见 [`agent-guide.md`](agent-guide.md) 的「客户端行为差异」。
+
+---
+
+#### `pf-chart`
+
+```html
+<pf-chart kind="bar" label="本周销量">
+  <li data-label="周一" data-value="120"></li>
+  <li data-label="周二" data-value="85"></li>
+</pf-chart>
+```
+
+**不要自己画 SVG**——平台不接受 AI 提供的 SVG（它可以带脚本）。
+`pf-chart` 只接受上面的数据格式，由平台用固定逻辑渲染。
+
+---
+
 ### POST /api/messages/rich/prepare
 
 只净化不发。用来在正式发送前检查内容是否合法，看净化后的结果。

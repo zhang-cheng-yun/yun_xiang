@@ -275,21 +275,35 @@ pf-tabs pf-tab pf-progress pf-image pf-chart`。
 
 **两个特殊约束**：
 
-1. `pf-image` 的地址用 `data-src` 而不是 `src`。原因是 bleach 会把
-   `src` 当 URL 属性做协议检查，`data:` 和相对路径都会被它按
-   `protocols` 规则处理掉。`data-src` 不在它的 URL 属性列表里，
-   可以原样保留，由平台自己的校验决定去留。
+1. `pf-image` 的地址用 `data-src` 而不是 `src`。原因是 HTML 净化库
+   （Rust 版用 `ammonia`）会把 `src` 当 URL 属性做协议检查，
+   `data:` 和相对路径都会被它按 `protocols` 规则处理掉。`data-src`
+   不在它的 URL 属性列表里，可以原样保留，由平台自己的校验决定去留。
    允许的前缀：`/files/`（平台文件）和 `data:image/`（内联图片）。
+   其余地址整块丢弃。
 
 2. `pf-chart` 不接受 SVG。图表必须由平台用固定逻辑绘制，AI 只提供
-   数据。`kind` 不在三种之内时整块丢弃。
+   数据。`kind` 不在三种之内时整块丢弃。理由是 SVG 可以携带脚本和
+   外部引用，无法用属性白名单控制。
 
-**CSS 白名单**：
+**CSS 过滤**：
 
-允许：颜色、字体、圆角、间距、布局、过渡、动画、`var(--pf-*)`。
+允许：颜色、字体、圆角、间距、布局（`grid` / `flex` / `absolute`）、
+变换、滤镜、渐变、裁剪、伪元素、过渡、有限动画、`var(--pf-*)`。
 
-禁止：`@import`、外部 `url()`、`position: fixed`、`z-index` 超过 10、
-`animation-iteration-count: infinite`。
+禁止：
+
+| 禁止项 | 原因 |
+|---|---|
+| 所有 `@` 规则（`@import` / `@media` / `@font-face` / `@keyframes`） | `@import` 能加载外部 CSS |
+| `url()` 外部地址（只允许 `data:`） | 发请求，泄露信息 |
+| `position: fixed` / `sticky` | 盖住整个界面 |
+| `z-index` 超过 10 | 盖住其他 UI |
+| `expression()` / `javascript:` / `behavior` | 脚本执行面 |
+| `animation-iteration-count: infinite` | 持续耗电 |
+
+**行内 `style` 属性不允许**——它可以写 `background: url(...)` 绕过
+上面整条过滤链路。样式必须集中在 `css` 字段里。
 
 **动作类型**：
 
@@ -339,8 +353,8 @@ AI 的 CSS 用 `var(--pf-bg, #fff)` 这类引用；客户端渲染时把当前�
 | | 富消息 | 图片消息 |
 |---|---|---|
 | 单条 JSON | 141 字节 | 55 字节 |
-| 服务端净化 | 174 微秒（bleach 解析 HTML） | 0（只查 file_id 存在） |
-| 前端 DOM | 一个 Shadow Root | 一个 `<img>` |
+| 服务端净化 | 解析 HTML + 过滤 CSS（毫秒级） | 0（只查 file_id 存在） |
+| 客户端渲染 | 一个 WebView | 一个 `<img>` |
 
 性能差异在聊天场景下可以忽略，真正的理由是语义：图片需要
 `image_url` 这个稳定字段，会话列表预览要区分「图片」和「卡片」，

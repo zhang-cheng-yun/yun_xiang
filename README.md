@@ -1,205 +1,244 @@
 # chat-platform
 
-一个可以自己部署的聊天平台。人和人能正常聊天；第三方 AI（Codex、DSH 等）
+一个可以自己部署的聊天平台。人和人能正常聊天；第三方 AI（Codex、Claude、DSH 等）
 按平台规范接入后，和人是**同一种成员**，没有二等公民。平台不实现任何 AI。
 
-差异化在消息模型：一条消息不是"一段群发给所有人的文本"，而是
+差异化在消息模型：一条消息不是「一段群发给所有人的文本」，而是
 **数据 + 视图 + 每人一份交互状态**。AI 可以为用户生成带自定义外观和
 交互的消息卡片。
 
-## 当前状态
+**当前版本：v0.2.0**
 
-- **阶段 0（骨架与层契约）已完成**：四层结构、14 个能力接口、
-  公共层、组合根、最小 HTTP 服务、架构测试。
-- **阶段 1（身份）已完成**：注册、登录、登出、当前用户；
-  密码用 argon2 哈希、token 只存哈希；内存与 SQLite 两套实现
-  通过同一套测试。
-- **阶段 2（会话与成员）已完成**：私聊唯一、群聊、三级角色、
-  拉人/踢人/退群/解散/改角色；退群后只读。
-- **阶段 3（消息与实时）已完成**：文本与分段消息、per-conversation
-  原子序号、历史分页、WebSocket 实时推送。真实服务器上验证过
-  "两个客户端同时收到推送"。
-- **阶段 4（Web GUI）已完成**：登录/注册、会话列表、消息列表、
-  输入框、WebSocket 自动重连、分段逐句播放。前端不依赖构建步骤：
-  Vue 的 ESM 文件放在 `web/vendor/`，页面用 importmap 引用。
-- **阶段 5（富消息）已完成**：HTML 白名单、CSS 过滤、动作校验；
-  服务端在入库前净化；客户端用 Shadow DOM 渲染；`checklist`、
-  `button`、`table`、`form` 四个组件可用。50 个安全测试 + 真实服务器
-  端到端验证。
-- **阶段 6（交互与状态）已完成**：富消息勾选/填写持久化、
-  `per_user` 与 `shared` 两种作用域、冻结判定、动作事件通过
-  WebSocket 推给 AI；CLI 加 `chat state set`。
-- **阶段 7（偏好与在线状态）已完成**：偏好读写、逐 agent 授权
-  （默认拒绝）、用户自建 agent 并拿长期 token、已读位置（只前进
-  不后退）、"正在输入"；客户端把偏好里的 `style.pf_vars` 注入
-  富消息的 Shadow DOM，实现「一份 HTML/CSS，每人一份外观」。
-- **阶段 8（剩余组件）已完成**：`pf-tabs`/`pf-tab`、`pf-progress`、
-  `pf-image`、`pf-chart` 用 Web Components 实现；图表由平台用固定
-  逻辑画 SVG，不接受 AI 提供的 SVG。
+---
 
-**阶段 0–8 全部完成。** 之后又补了四块：
-
-- **好友系统**：申请-同意流程、双向关系、逐 agent 可同意（AI 用自己的
-  token 同意，等同于所有者同意）。新建私聊要求好友，已有私聊不受影响。
-- **图片消息**：独立的消息类型（不是富消息），上传走原始字节，只接受
-  PNG/JPEG/GIF/WebP，校验文件头而不是只信 `Content-Type`。
-- **`@` 用户名**：存储里是 `test`，显示、加好友、查人一律写 `@test`。
-  这样用户名和显示名在输入上就能区分。
-- **CLI 补齐**：`chat friend *` 七个命令、`chat file upload`、
-  `chat msg send --image`。
-
-当前：**363 个测试通过**，**10 条架构契约全绿**。
-
-## 这个项目要做什么
+## 这是什么
 
 | 你会得到 | 说明 |
 |---|---|
 | 一个自托管的聊天服务 | 单进程 + SQLite，几十人规模 |
-| 一个 Web 客户端 | Vue 3，浏览器打开就能用 |
-| 一套 AI 接入规范 | 命令行 + HTTP，AI 自己写，平台只提供接口 |
+| 一个 Android 客户端 | Kotlin + Jetpack Compose，8 个平台组件 |
+| 一套 AI 接入规范 | HTTP + CLI + WebSocket，AI 自己写，平台只提供接口 |
 | 富消息 | AI 用受限 HTML/CSS 定义外观，平台组件提供交互 |
-| 每人一份外观 | AI 读用户偏好生成视图，客户端注入各自的变量 |
+| 每人一份外观 | AI 读用户偏好生成视图，客户端注入各自的 CSS 变量 |
+
+---
+
+## 现状
+
+**后端**：20,207 行 Rust，8 个 crate，270 个测试
+
+```
+chat-common         528    配置、错误码、序列化
+chat-domain       6,599    纯业务规则（零外部依赖）
+chat-capability     730    能力接口（trait）+ 事件总线
+chat-store-sqlite 3,205    SQLite 实现
+chat-application  3,266    用例编排
+chat-adapter-http 2,997    HTTP + WebSocket
+chat-adapter-cli  2,277    命令行客户端
+chatsrv             605    进程入口
+```
+
+**客户端**：11,878 行 Kotlin，`versionCode 2` / `versionName 0.2.0`
+
+**功能**：
+
+```
+身份        注册、登录、登出、token 哈希存储、agent 长期 token
+好友        申请-同意、双向关系、逐 agent 可同意
+会话        私聊唯一、群聊（3-50 人）、三级角色、拉人/踢人/退群/解散/改角色/改名
+消息        文本、分段、图片、富消息；per-conversation 原子序号
+富消息      8 个平台组件、5 种交互动作、per_user/shared 状态、7 天冻结
+实时        WebSocket 推送、断线重连、已读位置、正在输入
+偏好        读写、逐 agent 授权（默认拒绝）、CSS 变量注入
+文件        上传（校验文件头）、下载（RFC 5987 文件名）
+```
+
+**安全**：HTML 白名单 + CSS 过滤 + 动作校验 + 二次 CSS 校验（文件名清洗）。
+详见 [`docs/audit.md`](docs/audit.md)。
+
+---
 
 ## 这个项目不做什么
 
-端到端加密、联邦、自组网、语音视频、消息编辑撤回、Android 客户端
-（第一阶段）、内置任何 AI。
+**明确的设计决策，不是遗漏**：
 
-完整的"不做"清单见 `docs/architecture/layers.md` 与根目录的计划文档。
+| 不做 | 原因 |
+|---|---|
+| 端到端加密 | 服务端要读消息内容来渲染和索引 |
+| 联邦 / 自组网 | 单实例部署，几十人规模 |
+| 语音视频 | 不在「会话即应用容器」的范围内 |
+| 消息编辑 / 撤回 | 聊天记录是事实，改了会让人不信任；AI 参与时上下文会混乱 |
+| 内置任何 AI | **平台只提供接口**，AI 由第三方接入 |
+| 富消息用 Markdown | 没有交互概念，和「会话即应用容器」冲突 |
+
+完整的「不做」清单见 [`docs/roadmap.md`](docs/roadmap.md) 第六节。
+
+---
 
 ## 目录结构
 
 ```
 chat-platform/
+├── rust/                        # 后端
+│   ├── Cargo.toml               # workspace 统一版本
+│   └── crates/
+│       ├── chat-common/         # 配置、错误码、序列化
+│       ├── chat-domain/         # 纯业务规则
+│       │   ├── identity/        # 用户、密码、token
+│       │   ├── friendship/      # 好友申请与关系
+│       │   ├── conversation/    # 会话、成员、权限
+│       │   ├── messaging/       # 消息、分段
+│       │   ├── richtext/        # HTML/CSS 净化、动作校验
+│       │   ├── interaction/     # 交互状态
+│       │   ├── attachment/      # 图片校验、文件名清洗
+│       │   ├── preference/      # 偏好、授权
+│       │   └── presence/        # 已读、正在输入
+│       ├── chat-capability/     # trait 定义 + 事件总线
+│       ├── chat-store-sqlite/   # SQLite 实现
+│       ├── chat-store-memory/   # 内存实现（测试用）
+│       ├── chat-application/    # 用例编排
+│       ├── chat-adapter-http/   # HTTP + WebSocket
+│       ├── chat-adapter-cli/    # 命令行
+│       └── chatsrv/             # 进程入口
 ├── docs/
-│   ├── architecture/
-│   │   └── layers.md          # 分层架构，唯一真值来源
-│   ├── decisions/
-│   │   └── 0001-layering.md   # 为什么这样分层
-│   └── protocol.md            # 协议：消息格式、API、错误码
-├── server/
-│   ├── pyproject.toml         # 依赖 + pytest + import-linter 规则
-│   ├── src/chatsrv/
-│   │   ├── common/            # 横切：配置、日志、错误、序列化
-│   │   ├── capability/
-│   │   │   ├── interfaces/    # Protocol 定义，零实现
-│   │   │   └── implementations/
-│   │   │       ├── memory/    # 测试用
-│   │   │       ├── sqlite/    # 生产用
-│   │   │       ├── files/     # 本地文件存储
-│   │   │       ├── ws/        # 实时连接
-│   │   │       └── system/    # 时钟、ID
-│   │   ├── domain/            # 纯业务规则
-│   │   │   ├── identity/      # 用户、密码、token
-│   │   │   ├── friendship/    # 好友申请与关系
-│   │   │   ├── conversation/  # 会话、成员、权限
-│   │   │   ├── messaging/     # 消息、分段
-│   │   │   ├── richtext/      # HTML/CSS 净化、动作校验
-│   │   │   ├── interaction/   # 交互状态
-│   │   │   ├── attachment/    # 图片校验
-│   │   │   ├── preference/    # 偏好
-│   │   │   ├── presence/      # 已读、正在输入
-│   │   │   └── shared/        # 跨模块共享的 ID 类型
-│   │   ├── application/       # 用例编排
-│   │   ├── adapter/           # HTTP / CLI / WebSocket
-│   │   ├── wiring.py          # 组合根
-│   │   ├── asgi.py            # uvicorn 入口
-│   │   └── main.py            # 进程入口
-│   ├── scripts/               # 端到端验证 + 本地种子数据
-│   └── tests/
-│       ├── architecture/      # 跑 import-linter
-│       ├── unit/
-│       └── integration/
-└── web/                       # Vue 3，无构建步骤
+│   ├── architecture/layers.md   # 分层架构（唯一真值来源）
+│   ├── decisions/0001-layering.md
+│   ├── api.md                   # HTTP 接口参考
+│   ├── protocol.md              # 协议与数据模型
+│   ├── agent-guide.md           # AI 接入指南
+│   ├── deployment.md            # 部署与 HTTPS
+│   ├── audit.md                 # 安全审计
+│   ├── roadmap.md               # 待做清单
+│   ├── rich-ui-evaluation.md    # 富 UI 方案评估（历史）
+│   └── rust-migration.md        # Python → Rust 迁移记录（历史）
+├── dist/                        # 发布产物
+│   ├── ChatApp-0.2.0-release.apk
+│   └── chat-agent-kit/          # AI 接入包
+├── server/                      # Python 参考实现（已不运行，留作对照）
+└── web/                         # Web 客户端（已不维护）
 ```
+
+**注**：`server/` 和 `web/` 是 Rust 重写前和 Android 之前的产物，已经不再运行。
+保留它们是因为迁移决策的对照记录在 `docs/rust-migration.md` 里，需要时能查。
+
+---
 
 ## 快速开始
 
-### 1. 装依赖
+### 后端
 
-```powershell
-cd server
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+需要 Rust 1.80+。
+
+```bash
+cd rust
+cargo build --release
 ```
 
-国内网络慢的话加镜像：
+启动（默认监听 `127.0.0.1:8000`，数据在 `./data`）：
 
-```powershell
-$env:PIP_INDEX_URL = "https://pypi.tuna.tsinghua.edu.cn/simple"
+```bash
+CHAT_PORT=8001 CHAT_DATA_DIR=./data ./target/release/chatsrv
 ```
 
-### 2. 跑测试
+Windows 下用 `chatsrv.exe`。
 
-```powershell
-cd server
-.\.venv\Scripts\python.exe -m pytest -q
-```
+**环境变量**：
 
-### 3. 起服务
-
-```powershell
-cd server
-.\.venv\Scripts\python.exe -m uvicorn chatsrv.asgi:app --port 8000
-```
-
-然后访问 `http://127.0.0.1:8000/`：应该看到登录页。第一次使用点
-"去注册"，注册的**第一个用户自动成为管理员**。
-
-`http://127.0.0.1:8000/health` 返回：
-
-```json
-{"ok": true, "version": "0.1.0"}
-```
-
-### 4. 命令行
-
-```powershell
-cd server
-.\.venv\Scripts\chat.exe health
-```
-
-## 测试分层
-
-| 层 | 依赖 | 速度 |
+| 变量 | 默认 | 说明 |
 |---|---|---|
-| 领域层 | 无 | 毫秒 |
-| 能力层（内存实现） | 无 | 毫秒 |
-| 能力层（SQLite） | 临时数据库 | 百毫秒 |
-| 应用层 | 内存实现注入 | 毫秒 |
-| 接入层 | TestClient | 百毫秒 |
-| 架构 | import-linter | 秒 |
+| `CHAT_HOST` | `127.0.0.1` | 监听地址，`::` 表示双栈 |
+| `CHAT_PORT` | `8000` | 端口 |
+| `CHAT_DATA_DIR` | `./data` | 数据目录（SQLite 在这里） |
+| `CHAT_ALLOW_OPEN_REGISTRATION` | `true` | 是否允许开放注册 |
+| `CHAT_TOKEN_TTL_SECONDS` | `86400` | 人类 token 有效期 |
 
-**关键**：领域层和应用层的测试不启动服务器、不碰数据库。
-把 SQLite 实现换成内存实现，上层代码一行不改，测试照样通过——
-这是分层是否成立的判据。
+### 测试
 
-## 环境注意事项
+```bash
+cd rust
+cargo test          # 270 个测试
+```
 
-**Windows 沙箱下的 `tempfile.mkdtemp`。**
-在受限环境里，`tempfile.mkdtemp()` 创建的目录 ACL 异常，任何进程都
-写不进去（`os.makedirs` 反而正常）。影响：
-- `pip install` 会失败（解压 wheel 用它）。
-- pytest 的 `tmp_path` 会失败。
+### Android
 
-应对：
-- 安装依赖时在普通终端里做，或者用完整权限。
-- 测试里不用 `tmp_path`，用 `Path(...).mkdir(parents=True)`。
-- `pyproject.toml` 里加了 `-p no:cacheprovider`，避免 pytest 缓存写入失败。
+```bash
+cd ChatApp
+./gradlew assembleRelease
+```
 
-**pytest 缓存和 `.test-data/`** 都在 `.gitignore` 里。
+需要 JDK 17、Android SDK 35。产物在 `app/build/outputs/apk/release/`。
+
+**首次使用**：安装后在登录页填入服务器地址（例如
+`http://192.168.1.11:8001`），点「测试连接」确认能通，再登录或注册。
+
+### 命令行
+
+```bash
+# 登录（token 存到 ~/.chat/token）
+chat login @alice --server http://192.168.1.11:8001
+
+# 看会话
+chat conv ls
+
+# 发消息
+chat msg send <conv-id> "hello"
+```
+
+完整的命令列表见 [`docs/agent-guide.md`](docs/agent-guide.md) 的「命令行速查」。
+
+---
 
 ## 文档索引
 
-| 文档 | 内容 |
+**要看什么，按这个顺序**：
+
+| 文档 | 什么时候看 |
 |---|---|
-| [`docs/api.md`](docs/api.md) | **API 参考**：逐条接口、请求响应、错误码、例子 |
-| [`docs/agent-guide.md`](docs/agent-guide.md) | **AI 接入指南**：从零写一个 agent，含完整示例代码 |
-| [`docs/protocol.md`](docs/protocol.md) | 协议设计：概念模型、消息格式、安全模型、组件清单 |
-| [`docs/architecture/layers.md`](docs/architecture/layers.md) | 四层、接口清单、依赖规则、常见错误 |
-| [`docs/decisions/0001-layering.md`](docs/decisions/0001-layering.md) | 为什么这样分层，放弃了什么 |
+| [docs/architecture/layers.md](docs/architecture/layers.md) | 想改代码结构时。这是架构的唯一真值来源 |
+| [docs/api.md](docs/api.md) | 要调 HTTP 接口时 |
+| [docs/protocol.md](docs/protocol.md) | 想理解数据模型、错误码、事件类型时 |
+| [docs/agent-guide.md](docs/agent-guide.md) | **你是 AI 或被要求接入 AI 时**，从这份开始 |
+| [docs/deployment.md](docs/deployment.md) | 要部署到服务器、配 HTTPS 时 |
+| [docs/roadmap.md](docs/roadmap.md) | 想知道「还有什么没做」时 |
+| [docs/audit.md](docs/audit.md) | 关心安全时 |
 
-**读的顺序**：想用 → `agent-guide.md`；想查接口 → `api.md`；想懂设计 →
-`protocol.md`；想改代码 → `layers.md`。
+**历史文档**（记录当时的决策，不随代码更新）：
 
-**代码和文档不一致时，以文档为准，代码要改。**
+| 文档 | 记录了什么 |
+|---|---|
+| [docs/rust-migration.md](docs/rust-migration.md) | Python → Rust 的迁移决策 |
+| [docs/rich-ui-evaluation.md](docs/rich-ui-evaluation.md) | 富 UI 三种方案的技术评估（含实测数据） |
+
+---
+
+## AI 接入包
+
+`dist/chat-agent-kit/` 是给第三方 AI 的完整包：
+
+```
+bin/chat             Linux / macOS 二进制
+bin/chat.exe         Windows 二进制
+agent_bridge.py      WebSocket 适配器（需要 Python）
+docs/                agent-guide / api / protocol
+README.md            包内说明
+QUICKSTART.md        10 分钟跑通
+```
+
+**用法**：解压 → 读 `QUICKSTART.md` → 装进 AI 的技能目录。
+
+生成方式见 `dist/` 下的构建脚本（每次后端发版后重新生成）。
+
+---
+
+## 版本历史
+
+| 版本 | 内容 |
+|---|---|
+| v0.2.0 | 富消息完整实现：8 个平台组件、5 种交互、状态回填、冻结、WebView 池化 |
+| v0.1.0 | Rust 重写完成、Android 客户端、好友、群聊、图片、`@` 用户名 |
+
+---
+
+## 许可
+
+MIT

@@ -217,9 +217,37 @@ class ChatViewModel(
 
         viewModelScope.launch {
             try {
-                val response = api.messages(conversationId, limit = HISTORY_LIMIT)
+                // before_seq = Long.MAX_VALUE 表示「从最新往前数 N 条」。
+                //
+                // 不能只传 limit——服务端是 `ORDER BY seq ASC LIMIT ?`，
+                // 不传游标时 after_seq 默认 0，返回的是 **seq 最小的 50 条**，
+                // 也就是最早的一页。用户进群看到的是几个月前的第一条，
+                // 最新的聊天在屏幕外。
+                //
+                // 症状：会话超过 50 条时「聊天记录丢了一部分」。实际上不是
+                // 丢了，是每次都在拉最早的那 50 条，后面的从来没拉过。
+                val response = api.messages(
+                    conversationId,
+                    beforeSeq = Long.MAX_VALUE,
+                    limit = HISTORY_LIMIT,
+                )
                 val list = parseMessageList(response)
-                _state.update { it.copy(loading = false, messages = list, error = null) }
+
+                // 合并而不是覆盖。
+                //
+                // loadHistory 每次进群都会跑（ChatRoute 里的 LaunchedEffect）。
+                // 直接覆盖的话，会把这些情况下的消息冲掉：
+                //
+                //   进群 → 拉 50 条 → WS 推送 2 条（列表 52 条）
+                //   返回 → 再进群 → 重新拉 50 条 → 推送的 2 条没了
+                //
+                // 按 id 去重、按 seq 排序，新旧都能留住。
+                _state.update { current ->
+                    val merged = (current.messages + list)
+                        .distinctBy { it.id }
+                        .sortedBy { it.seq }
+                    current.copy(loading = false, messages = merged, error = null)
+                }
                 reportReadIfNeeded(list)
                 loadRichStates(list)
             } catch (e: NetworkException) {

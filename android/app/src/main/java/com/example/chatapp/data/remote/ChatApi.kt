@@ -343,14 +343,41 @@ class ChatApi(private val http: HttpClient) {
     /**
      * 读历史。
      *
-     * @param afterSeq 只取 seq 大于它的消息。增量拉取用
+     * ## 两个游标
+     *
+     * 服务端的查询是 `seq` 升序 + LIMIT，所以两个方向的语义不同：
+     *
+     * - `afterSeq`：取 seq **大于**它的前 N 条（往后翻，增量同步用）
+     * - `beforeSeq`：取 seq **小于**它的最后 N 条（往前翻，看更早的历史）
+     *
+     * ## 为什么首次进群必须传 beforeSeq
+     *
+     * 不传的话 `afterSeq` 默认 0，服务端返回的是 **seq 最小的 N 条**——
+     * 也就是最早的一页。用户看到的是几个月前的第一条消息，最新的聊天
+     * 反而在屏幕外。
+     *
+     * 之前就是这么写的（只传 limit），结果：
+     *
+     *     会话 100 条 → 每次进群只拿到 seq 1-50
+     *                  → 最新的 51-100 从来没显示过
+     *
+     * 第一次看起来「更全」是因为 WS 推送临时补了几条。
+     *
+     * @param afterSeq 往后翻的游标，默认 0（从头）
+     * @param beforeSeq 往前翻的游标，默认 null（不启用）
      * @param limit 最多几条
      */
-    suspend fun messages(conversationId: String, afterSeq: Long = 0, limit: Int = 100): JsonObject =
-        http.request(
-            "GET",
-            "/api/conversations/${encode(conversationId)}/messages?after_seq=$afterSeq&limit=$limit",
-        )
+    suspend fun messages(
+        conversationId: String,
+        afterSeq: Long = 0,
+        beforeSeq: Long? = null,
+        limit: Int = 100,
+    ): JsonObject = http.request(
+        "GET",
+        "/api/conversations/${encode(conversationId)}/messages" +
+            "?after_seq=$afterSeq&limit=$limit" +
+            (beforeSeq?.let { "&before_seq=$it" } ?: ""),
+    )
 
     /** 发文本消息。 */
     suspend fun sendText(conversationId: String, text: String): JsonObject =

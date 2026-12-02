@@ -152,25 +152,39 @@ Android（约 400 行）：
 
 **是什么**
 
-现在 `loadHistory()` 一次拉 `limit=100`（服务端上限）。消息超过 100 条后，更早的拉不到。
+进群只拉最近 50 条。更早的历史现在看不到。
 
-**为什么没做**
+**已完成的部分**
 
-现在数据量小（测试库 118 条消息）。真正需要时数据量会先涨起来。
+服务端加了 `before_seq` 游标（取 seq 小于它的最后 N 条），
+客户端首次进群用它拉最新一页：
 
-**怎么做**
-
-客户端滚到顶部时，用 `after_seq` 游标往回拉：
-
-```kotlin
-// 已有接口：GET /api/conversations/{id}/messages?after_seq=0&limit=50
-// 往回拉：取当前最早一条的 seq 减 1，或者用 before_seq（服务端要加）
+```
+GET /api/conversations/{id}/messages?before_seq=999999&limit=50
 ```
 
-**注意**：服务端现在只有 `after_seq`（往后取），**没有 `before_seq`**（往前取）。
-要支持分页需要加这个参数，或者客户端维护「已拉到的范围」。
+顺带修了一个更严重的问题：之前客户端只传 `limit`，`after_seq`
+默认 0，服务端是 `ORDER BY seq ASC LIMIT ?`，所以拿到的是 **seq 最小的
+那批**——最早的一页。会话超过 50 条时，最新消息从来没显示过。
 
-**成本**：客户端 50 行 + 服务端 30 行（加 `before_seq`）
+**还没做的**
+
+「滚到顶部自动加载更早的消息」。
+
+现在拉到的是最近 50 条，往上翻到顶就断了。要做的话：
+
+```kotlin
+// ChatScreen 里监听列表滚到顶部
+LaunchedEffect(listState.firstVisibleItemIndex) {
+    if (listState.firstVisibleItemIndex == 0) {
+        vm.loadOlder()   // 内部用 before_seq = 当前最早一条的 seq
+    }
+}
+```
+
+服务端已经支持了，只差客户端这一层。
+
+**成本**：客户端 ~50 行（不需要再改服务端）
 
 ---
 

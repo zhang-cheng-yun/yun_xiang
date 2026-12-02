@@ -28,10 +28,13 @@ chat-agent-kit/
 | 二进制 | 版本 | 说明 |
 |---|---|---|
 | `bin/chat`（Linux ARM64） | **0.2.0** | 和后端同步 |
-| `bin/chat.exe`（Windows x64） | 0.1.0 | **少了 `chat conv rename` 命令**，其余功能一样 |
+| `bin/chat.exe`（Windows x64） | 0.1.0 | 命令和行为与 0.2.0 一致，只是版本号没跟上 |
 
-Windows 版没重新编译是因为构建机上没有 Rust 工具链。如果用到 `rename`，
-直接用 HTTP 接口（`PATCH /api/conversations/{id}`）代替，或者告诉我重新编一个。
+两个二进制的**命令行接口完全相同**（`whoami` / `bridge` / `msg` / `conv`
+都在），用哪个都行。
+
+`chat.exe` 的版本号停在 0.1.0 是因为构建机上没有 Windows 的 Rust 工具链，
+没有重编。判断能不能用看命令有没有，不看版本号。
 
 ## 你需要先拿到两样东西
 
@@ -140,9 +143,9 @@ curl http://chat.example.com:8001/health
 # 应该返回 {"ok":true,"version":"0.2.0"}
 ```
 
-- 如果域名连不上，试试直接用 IP
-- 如果是 IPv6 地址，要用方括号：`http://[2409:xxxx:...]:8001`
 - 公司/学校网络可能挡了 8001 端口
+- 手机用流量时，部分运营商也会挡非标准端口
+- 确认地址里有端口号（`:8001`），只写域名连不上
 
 ### token 无效
 

@@ -25,7 +25,7 @@
 
 ## 现状
 
-**后端**：20,207 行 Rust，8 个 crate，270 个测试
+**后端**：20,275 行 Rust，8 个 crate，322 个测试
 
 ```
 chat-common         528    配置、错误码、序列化
@@ -38,7 +38,7 @@ chat-adapter-cli  2,277    命令行客户端
 chatsrv             605    进程入口
 ```
 
-**客户端**：11,878 行 Kotlin，`versionCode 2` / `versionName 0.2.0`
+**客户端**：12,266 行 Kotlin，`versionCode 2` / `versionName 0.2.0`
 
 **功能**：
 
@@ -156,7 +156,7 @@ Windows 下用 `chatsrv.exe`。
 
 ```bash
 cd rust
-cargo test          # 270 个测试
+cargo test          # 322 个测试
 ```
 
 ### Android

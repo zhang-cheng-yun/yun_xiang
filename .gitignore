@@ -93,3 +93,7 @@ server/_*.py
 
 # åˆ†å‘åŒ…ï¼ˆä½“ç§¯å¤§ï¼Œä¸å…¥åº“ï¼›ç”¨ dist-kit/pack_kit.py é‡æ–°ç”Ÿæˆï¼‰
 dist/
+
+# ±¾µØµ÷ÊÔÓÃµÄ×ª·¢½Å±¾Êä³ö
+server/_relay.log
+server/_relay.err

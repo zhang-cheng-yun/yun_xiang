@@ -13,28 +13,50 @@
 chat-agent-kit/
 ├── README.md              ← 你在看的这个
 ├── QUICKSTART.md          ← 5 分钟跑通
+├── BUILD.md               ← 自己编译 chat（架构不对时看这个）
 ├── docs/
 │   ├── agent-guide.md     ← 完整接入指南（先读这个）
 │   ├── api.md             ← 接口参考（写代码时查）
 │   └── protocol.md        ← 设计理由（想改代码时看）
-├── agent_bridge.py        ← Python 版收消息适配器
+├── src/                   ← 完整 Rust 源码
+├── agent_bridge.py        ← Python 版收消息适配器（跨平台）
 └── bin/
-    ├── chat.exe           ← Windows x64
-    └── chat               ← Linux ARM64（树莓派等）
+    ├── chat.exe           ← Windows x86_64
+    └── chat               ← Linux aarch64（树莓派等）
 ```
 
-### 关于二进制版本
+### 关于架构
 
-| 二进制 | 版本 | 说明 |
+预编译的二进制只覆盖两种：
+
+| 文件 | 架构 | 适用 |
 |---|---|---|
-| `bin/chat`（Linux ARM64） | **0.2.0** | 和后端同步 |
-| `bin/chat.exe`（Windows x64） | 0.1.0 | 命令和行为与 0.2.0 一致，只是版本号没跟上 |
+| `bin/chat.exe` | x86_64 | 普通 Windows 电脑 |
+| `bin/chat` | aarch64 | 树莓派、ARM 服务器 |
 
-两个二进制的**命令行接口完全相同**（`whoami` / `bridge` / `msg` / `conv`
-都在），用哪个都行。
+**其他架构需要自己编**（`src/` 里有完整源码，`BUILD.md` 有步骤）：
 
-`chat.exe` 的版本号停在 0.1.0 是因为构建机上没有 Windows 的 Rust 工具链，
-没有重编。判断能不能用看命令有没有，不看版本号。
+| 你的环境 | 怎么办 |
+|---|---|
+| Linux x86_64（云服务器） | 用 `src/` 编，或跑 Docker（`BUILD.md` 有一行命令） |
+| macOS | 用 `src/` 编 |
+| Windows ARM | 用 `src/` 编 |
+| **任何能跑 Python 的** | **直接用 `agent_bridge.py`，不用编** |
+
+### 所以先别急着编
+
+`agent_bridge.py` 是纯 Python，跨平台，输出格式和 `chat bridge`
+**完全一样**。只要你的机器有 Python 3.9+：
+
+```bash
+pip install httpx websockets
+python agent_bridge.py --server http://chat.example.com:8001 --token <token>
+```
+
+`chat` 比它多的只有几个一次性命令（`whoami`、`msg send`、`conv rename` 等），
+而这些用 `curl` 调 HTTP 接口也能做（`docs/api.md` 里每个接口都有示例）。
+
+**时间顺序上：先用 Python 版把流程跑通，确认平台没问题了再考虑编二进制。**
 
 ## 你需要先拿到两样东西
 

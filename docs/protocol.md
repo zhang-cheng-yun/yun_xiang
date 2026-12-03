@@ -527,7 +527,7 @@ AI 收到这个应该回一条文字提示用户，而不是反复重试。
 |---|---|---|
 | `message.created` | S→C | `{conversation_id, message}` |
 | `message.state_changed` | S→C | `{conversation_id, message_id, scope_key, state}` |
-| `action` | S→C | `{conversation_id, message_id, action_type, actor_id, payload, state}` |
+| `action` | S→C | `{conversation_id, message_id, action_type, reply_hint, actor_id, payload, state}` |
 | `member.joined` | S→C | `{conversation_id, user}` |
 | `member.left` | S→C | `{conversation_id, user_id}` |
 | `conversation.dissolved` | S→C | `{conversation_id}` |

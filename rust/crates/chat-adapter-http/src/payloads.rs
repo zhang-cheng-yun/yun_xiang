@@ -57,6 +57,14 @@ pub fn event_to_payload(event: &Event, inline_image: Option<String>) -> Option<V
             "conversation_id": conversation_id.as_str(),
             "message_id": action.message_id.as_str(),
             "action_type": action.action_type.as_str(),
+            // 这次动作要不要引起 AI 回复。
+            //
+            // "reply"  — 用户在等结果（form_submit / button_click）
+            // "silent" — 只是中间状态（勾选、打字、切 Tab）
+            //
+            // 不给这个字段时 AI 往往「收到就回」，用户每勾一个复选框
+            // 就收到一条消息。详见 agent-guide.md。
+            "reply_hint": action.reply_hint(),
             "actor_id": action.actor_id.as_str(),
             "payload": action.payload,
             "state": action.state,

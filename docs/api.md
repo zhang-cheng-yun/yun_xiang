@@ -1431,7 +1431,7 @@ WS /api/ws
 |---|---|
 | `message.created` | `{conversation_id, message}` |
 | `message.state_changed` | `{conversation_id, message_id, scope_key, state}` |
-| `action` | `{conversation_id, message_id, action_type, actor_id, payload, state}` |
+| `action` | `{conversation_id, message_id, action_type, reply_hint, actor_id, payload, state}` |
 | `member.joined` | `{conversation_id, user}` |
 | `member.left` | `{conversation_id, user_id}` |
 | `conversation.dissolved` | `{conversation_id}` |
@@ -1444,6 +1444,26 @@ WS /api/ws
 | `friend.removed` | `{user_id}` |
 
 好友事件**没有 `conversation_id`**，因为它们不属于任何会话。
+
+### `action` 事件的 `reply_hint`
+
+`action` 事件里有个 `reply_hint` 字段，值是 `"reply"` 或 `"silent"`。
+
+**它告诉 AI 这次操作要不要回一条消息。**
+
+| `action_type` | `reply_hint` | 用户意图 |
+|---|---|---|
+| `form_submit` | `"reply"` | 填完了点提交，在等回音 |
+| `button_click` | `"reply"` | 点了按钮，在等结果 |
+| `toggle_item` | `"silent"` | 勾一下待办，只是记录进度 |
+| `text_input` | `"silent"` | 打字过程中的中间态 |
+| `select_option` | `"silent"` | 切换选项卡 |
+
+不按它走会出这种问题：用户在一张待办卡片上勾了五项，AI 回了五条
+「收到，已记录」，对话被淹没。
+
+`"silent"` 不是禁止发消息，是「没有理由**主动**回」——AI 仍然可以
+基于内容自己判断要不要说话。
 
 ### 断线重连
 

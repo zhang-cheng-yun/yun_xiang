@@ -94,4 +94,67 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
             }
         }
     }
+
+    /**
+     * 删除聊天记录。
+     *
+     * 服务端只把「隐藏到当前 seq」记下来，消息本身不删。删完后会话
+     * 从列表消失；对方再发消息时会话自动回来。
+     *
+     * ## 为什么先从本地移除再刷新
+     *
+     * 服务端返回成功到列表刷新之间有个空档（网络往返）。如果只等刷新，
+     * 用户会看到那一行「删了又回来了一下」。先本地移除，视觉上是即时的。
+     *
+     * @param onError 失败时的提示。成功时不回调。
+     */
+    fun deleteMessages(conversationId: String, onError: (String) -> Unit) {
+        // 先从列表里拿掉，动画才是即时的
+        _state.update { current ->
+            current.copy(conversations = current.conversations.filterNot { it.id == conversationId })
+        }
+
+        viewModelScope.launch {
+            try {
+                api.hideMessages(conversationId)
+            } catch (e: NetworkException) {
+                onError("连不上服务器：${e.message}")
+                refresh()
+            } catch (e: ApiException) {
+                if (e.isAuthError) onAuthFailed?.invoke() else onError(e.displayMessage())
+                refresh()
+            } catch (e: Exception) {
+                onError(e.message ?: "未知错误")
+                refresh()
+            }
+        }
+    }
+
+    /**
+     * 删除会话（只对已解散的群有效）。
+     *
+     * 和 [deleteMessages] 的区别：这个不会因为新消息而回来。
+     * 服务端会拒绝未解散的群（`conv.not_dissolved`），所以这里只在
+     * 已解散的行上提供这个入口。
+     */
+    fun deleteConversation(conversationId: String, onError: (String) -> Unit) {
+        _state.update { current ->
+            current.copy(conversations = current.conversations.filterNot { it.id == conversationId })
+        }
+
+        viewModelScope.launch {
+            try {
+                api.hideConversation(conversationId)
+            } catch (e: NetworkException) {
+                onError("连不上服务器：${e.message}")
+                refresh()
+            } catch (e: ApiException) {
+                if (e.isAuthError) onAuthFailed?.invoke() else onError(e.displayMessage())
+                refresh()
+            } catch (e: Exception) {
+                onError(e.message ?: "未知错误")
+                refresh()
+            }
+        }
+    }
 }

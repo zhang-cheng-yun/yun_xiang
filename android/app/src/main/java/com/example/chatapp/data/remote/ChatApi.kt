@@ -331,6 +331,26 @@ class ChatApi(private val http: HttpClient) {
         http.request("POST", "/api/conversations/${encode(conversationId)}/dissolve")
 
     /** 改角色。`role` 是 `"owner"` / `"admin"` / `"member"`。 */
+    /**
+     * 删除聊天记录（只影响自己）。
+     *
+     * 服务端把「隐藏到当前最后一条的 seq」记下来，之后查历史时过滤掉
+     * 更早的消息。消息本身不删，别人那边不受影响。
+     *
+     * 删完会话会从列表消失；有新消息时自动重新出现（但老消息仍不可见）。
+     */
+    suspend fun hideMessages(conversationId: String): JsonObject =
+        http.request("DELETE", "/api/conversations/${encode(conversationId)}/messages")
+
+    /**
+     * 删除会话（只影响自己）。
+     *
+     * 和 [hideMessages] 的区别：这个不会因为新消息而回来。
+     * 服务端只允许已解散的群这么做——`conv.not_dissolved`（409）。
+     */
+    suspend fun hideConversation(conversationId: String): JsonObject =
+        http.request("DELETE", "/api/conversations/${encode(conversationId)}")
+
     suspend fun setRole(conversationId: String, userId: String, role: String): JsonObject =
         http.request("PUT", "/api/conversations/${encode(conversationId)}/roles/${encode(userId)}", jsonBody {
             put("role", role)

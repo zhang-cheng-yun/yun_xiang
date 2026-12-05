@@ -75,6 +75,15 @@ data class ConversationSummary(
     val unreadCount: Int,
     /** 我在这个会话里的角色：owner / admin / member。 */
     val myRole: String,
+    /**
+     * 群已经解散了。
+     *
+     * 解散的群在列表上要标出来——不然用户看到的还是原来的群名和最后一条
+     * 消息，点进去才发现发不出话。
+     *
+     * 私聊永远是 false。
+     */
+    val dissolved: Boolean = false,
 ) {
     val isGroup: Boolean get() = kind == "group"
     val isDirect: Boolean get() = kind == "direct"
@@ -154,6 +163,10 @@ fun parseConversationSummary(item: JsonObject): ConversationSummary? {
         lastMessageSeq = lastMessage?.long("seq") ?: 0L,
         unreadCount = item.int("unread_count") ?: 0,
         myRole = membership?.str("role") ?: "member",
+        // 服务端在列表项顶层给了 dissolved，会话对象里还有 dissolved_at。
+        // 两个都认：老版本服务端只有后者。
+        dissolved = item.bool("dissolved") ||
+            conv["dissolved_at"].let { it != null && it !is JsonNull },
     )
 }
 

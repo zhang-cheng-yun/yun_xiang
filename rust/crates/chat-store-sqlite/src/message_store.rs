@@ -196,6 +196,7 @@ impl MessageStore for SqliteMessageStore {
         conversation_id: &ConversationId,
         after_seq: i64,
         before_seq: Option<i64>,
+        min_seq: i64,
         limit: i64,
         since_ts: Option<chat_domain::shared::Timestamp>,
     ) -> Result<Vec<Message>> {
@@ -213,11 +214,13 @@ impl MessageStore for SqliteMessageStore {
             Some(before) => {
                 let mut rows = sqlx::query(
                     "SELECT * FROM messages
-                     WHERE conversation_id = ? AND seq < ? AND created_at >= ?
+                     WHERE conversation_id = ? AND seq < ? AND seq > ? AND created_at >= ?
                      ORDER BY seq DESC LIMIT ?",
                 )
                 .bind(conversation_id.as_str())
                 .bind(before)
+                // min_seq：用户「删除聊天记录」后，更早的消息对他不可见
+                .bind(min_seq)
                 .bind(since)
                 .bind(limit)
                 .fetch_all(&self.pool)
@@ -230,11 +233,12 @@ impl MessageStore for SqliteMessageStore {
             // 往后翻（默认）：原有的增量语义，不变。
             None => sqlx::query(
                 "SELECT * FROM messages
-                 WHERE conversation_id = ? AND seq > ? AND created_at >= ?
+                 WHERE conversation_id = ? AND seq > ? AND seq > ? AND created_at >= ?
                  ORDER BY seq ASC LIMIT ?",
             )
             .bind(conversation_id.as_str())
             .bind(after_seq)
+            .bind(min_seq)
             .bind(since)
             .bind(limit)
             .fetch_all(&self.pool)
@@ -452,7 +456,7 @@ mod tests {
         }
         let history = ctx
             .store
-            .list_history(&ConversationId::new("c1"), 0, None, 100, None)
+            .list_history(&ConversationId::new("c1"), 0, None, 0, 100, None)
             .await
             .unwrap();
         let seqs: Vec<i64> = history.iter().map(|m| m.seq).collect();

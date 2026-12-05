@@ -24,6 +24,8 @@ pub trait MessageStore: Send + Sync {
     /// - `before_seq`：只返回 seq 严格小于它的消息（往前翻，看更早的历史）。
     ///   `Some` 时走降序取最近 N 条的路径，但**返回结果仍是升序**——
     ///   调用方拿到的永远是「老的在前」。
+    /// - `min_seq`：只返回 seq **严格大于**它的消息。用于「删除聊天记录」——
+    ///   用户隐藏到某个 seq 之后，更早的对他不可见。0 表示不过滤。
     /// - `limit`：最多返回多少条
     /// - `since_ts`：只返回 `created_at >= since_ts` 的消息。用于
     ///   `history_visibility = after_join` 的会话——新成员看不到入群前的消息。
@@ -35,6 +37,7 @@ pub trait MessageStore: Send + Sync {
         conversation_id: &ConversationId,
         after_seq: i64,
         before_seq: Option<i64>,
+        min_seq: i64,
         limit: i64,
         since_ts: Option<chat_domain::shared::Timestamp>,
     ) -> Result<Vec<Message>>;

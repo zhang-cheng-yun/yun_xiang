@@ -10,8 +10,8 @@ use std::sync::Arc;
 use chat_adapter_http::deps::AppDeps;
 use chat_application::attachment::UploadImage;
 use chat_application::conversation::{
-    CreateConversation, DissolveConversation, GetConversation, InviteMember, KickMember,
-    LeaveConversation, ListConversations, RenameConversation, SetRole,
+    CreateConversation, DissolveConversation, GetConversation, HideConversation, HideMessages,
+    InviteMember, KickMember, LeaveConversation, ListConversations, RenameConversation, SetRole,
 };
 use chat_application::friendship::{
     AcceptFriendRequest, ListFriends, ListIncomingRequests, ListOutgoingRequests,
@@ -32,6 +32,7 @@ use chat_application::richtext::PrepareRichMessage;
 use chat_capability::BroadcastEventBus;
 use chat_common::errors::Result;
 use chat_common::Config;
+use chat_store_sqlite::conversation_hide_store::SqliteConversationHideStore;
 use chat_store_sqlite::conversation_store::SqliteConversationStore;
 use chat_store_sqlite::database::Database;
 use chat_store_sqlite::file_store::SqliteFileStore;
@@ -76,6 +77,7 @@ pub async fn build(config: Config) -> Result<Container> {
     let preferences = Arc::new(SqlitePreferenceStore::new(pool.clone()));
     let grants = Arc::new(SqliteGrantStore::new(pool.clone()));
     let reads = Arc::new(SqliteReadStore::new(pool.clone()));
+    let conversation_hides = Arc::new(SqliteConversationHideStore::new(pool.clone()));
     let friendships = Arc::new(SqliteFriendshipStore::new(pool.clone()));
     let friend_requests = Arc::new(SqliteFriendRequestStore::new(pool.clone()));
     let files = Arc::new(SqliteFileStore::new(
@@ -102,6 +104,7 @@ pub async fn build(config: Config) -> Result<Container> {
         preferences: preferences.clone(),
         grants: grants.clone(),
         reads: reads.clone(),
+        conversation_hides: conversation_hides.clone(),
         friendships: friendships.clone(),
         friend_requests: friend_requests.clone(),
         files: files.clone(),
@@ -157,6 +160,16 @@ pub async fn build(config: Config) -> Result<Container> {
             users.clone(),
             messages.clone(),
             reads.clone(),
+            conversation_hides.clone(),
+        )),
+        hide_messages: Arc::new(HideMessages::new(
+            conversations.clone(),
+            messages.clone(),
+            conversation_hides.clone(),
+        )),
+        hide_conversation: Arc::new(HideConversation::new(
+            conversations.clone(),
+            conversation_hides.clone(),
         )),
         get_conversation: Arc::new(GetConversation::new(conversations.clone(), users.clone())),
         leave_conversation: Arc::new(LeaveConversation::new(
@@ -193,6 +206,7 @@ pub async fn build(config: Config) -> Result<Container> {
             conversations.clone(),
             messages.clone(),
             states.clone(),
+            conversation_hides.clone(),
             limits.clone(),
         )),
         get_message: Arc::new(GetMessage::new(

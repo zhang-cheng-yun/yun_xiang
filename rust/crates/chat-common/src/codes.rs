@@ -74,6 +74,14 @@ pub mod conv {
 
     pub const INVALID_ROLE: &str = "conv.invalid_role";
     pub const DISSOLVED: &str = "conv.dissolved";
+
+    /// 想「删除会话」，但这个群还没解散。
+    ///
+    /// 只允许删已解散的群，理由是不让用户把自己「删出」一个还活着的会话：
+    /// 删了之后别人发消息他收不到提醒，会以为服务器坏了。
+    ///
+    /// 已经解散的群不会有新消息（服务端拒绝发送），删掉就真的不会回来了。
+    pub const NOT_DISSOLVED: &str = "conv.not_dissolved";
     pub const NOT_FOUND: &str = "conv.not_found";
 }
 

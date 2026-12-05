@@ -19,6 +19,7 @@
 //! 泄漏到应用层——否则接入层又要认识一套新的错误类型。
 
 pub mod clock;
+pub mod conversation_hide_store;
 pub mod conversation_store;
 pub mod event_bus;
 pub mod file_store;
@@ -34,6 +35,7 @@ pub mod token_store;
 pub mod user_store;
 
 pub use clock::Clock;
+pub use conversation_hide_store::{ConversationHide, ConversationHideStore};
 pub use conversation_store::ConversationStore;
 pub use event_bus::{BroadcastEventBus, Event, EventBus, SharedEventBus};
 pub use file_store::{FileStore, StoredFile};

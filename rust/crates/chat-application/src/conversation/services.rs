@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use chat_capability::{
-    Clock, ConversationStore, Event, EventBus, FriendshipStore, IdGenerator, MessageStore,
-    ReadStore, UserStore,
+    Clock, ConversationHide, ConversationHideStore, ConversationStore, Event, EventBus,
+    FriendshipStore, IdGenerator, MessageStore, ReadStore, UserStore,
 };
 use chat_common::error_codes::{conv, friend, user};
 use chat_common::errors::{AppError, Result};
@@ -53,6 +53,13 @@ pub struct ConversationSummary {
     pub last_message: Option<Message>,
     /// 未读数 = 最后一条消息的 seq - 我的已读位置。
     pub unread_count: usize,
+    /// 群是不是已经解散了。
+    ///
+    /// 界面上要标出来——不然用户看到的还是原来的群名和最后一条消息，
+    /// 点进去才发现发不出话。
+    ///
+    /// 私聊永远是 false（私聊没有「解散」这个概念）。
+    pub dissolved: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -701,6 +708,7 @@ pub struct ListConversations {
     users: Arc<dyn UserStore>,
     msgs: Arc<dyn MessageStore>,
     reads: Arc<dyn ReadStore>,
+    hides: Arc<dyn ConversationHideStore>,
 }
 
 impl ListConversations {
@@ -709,12 +717,14 @@ impl ListConversations {
         users: Arc<dyn UserStore>,
         msgs: Arc<dyn MessageStore>,
         reads: Arc<dyn ReadStore>,
+        hides: Arc<dyn ConversationHideStore>,
     ) -> Self {
         Self {
             convs,
             users,
             msgs,
             reads,
+            hides,
         }
     }
 
@@ -741,6 +751,27 @@ impl ListConversations {
             };
 
             let last = self.msgs.last_message(&conversation.id).await?;
+
+            // 隐藏记录：两种删除方式各自过滤
+            let hide = self.hides.get(actor_id, &conversation.id).await?;
+
+            // 「删除会话」——彻底不显示
+            if hide.as_ref().map(|h| h.hidden_entirely).unwrap_or(false) {
+                continue;
+            }
+
+            // 「删除聊天记录」——隐藏到某个 seq。
+            //
+            // 判断依据是「最后一条消息的 seq 有没有超过隐藏线」：
+            //   - 没超过 → 说明删完之后没有新消息，整条会话不该出现
+            //   - 超过了 → 有新消息了，会话重新出现（但老消息仍然对他不可见，
+            //              这个过滤在 ListHistory 里做）
+            if let (Some(h), Some(latest)) = (hide.as_ref(), last.as_ref()) {
+                if latest.seq <= h.hidden_before_seq {
+                    continue;
+                }
+            }
+
             let position = self.reads.get(actor_id, &conversation.id).await?;
             let last_read = position.map(|p| p.last_read_seq).unwrap_or(0);
             let unread = match &last {
@@ -748,6 +779,7 @@ impl ListConversations {
                 None => 0,
             };
 
+            let dissolved = conversation.is_dissolved();
             summaries.push(ConversationSummary {
                 conversation,
                 membership,
@@ -755,6 +787,7 @@ impl ListConversations {
                 peer,
                 last_message: last,
                 unread_count: unread,
+                dissolved,
             });
         }
 
@@ -785,6 +818,127 @@ impl ListConversations {
             }
         }
         Ok(None)
+    }
+}
+
+/// 删除聊天记录。
+///
+/// ## 语义
+///
+/// **只影响调用者自己**。把「隐藏到当前最后一条的 seq」记下来，之后
+/// 查历史时过滤掉更早的消息。消息本身不从数据库删，别人那边不受影响。
+///
+/// ## 为什么不是真删
+///
+/// 群聊里 A 删掉的消息，B 还想看。真要支持「双方都删」得先有权限模型
+/// （谁能删谁说的话），那是另一个功能。
+///
+/// ## 删完之后会话会消失吗
+///
+/// 会。列表查询里判断「最后一条的 seq 有没有超过隐藏线」，没超过就不显示。
+/// 有新消息时 `last_seq` 变大，会话自动重新出现——但老消息仍然不可见。
+///
+/// 这个行为和 QQ 一致：删了聊天记录，会话从列表消失；对方再说话，会话
+/// 回来，但只能看到新的那条。
+pub struct HideMessages {
+    convs: Arc<dyn ConversationStore>,
+    msgs: Arc<dyn MessageStore>,
+    hides: Arc<dyn ConversationHideStore>,
+}
+
+impl HideMessages {
+    pub fn new(
+        convs: Arc<dyn ConversationStore>,
+        msgs: Arc<dyn MessageStore>,
+        hides: Arc<dyn ConversationHideStore>,
+    ) -> Self {
+        Self { convs, msgs, hides }
+    }
+
+    /// 返回隐藏到哪个 seq。
+    pub async fn execute(
+        &self,
+        actor_id: &UserId,
+        conversation_id: &ConversationId,
+    ) -> Result<i64> {
+        let _conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
+
+        // 必须是成员。已退出的人不能删——他本来也看不到新消息，
+        // 让他删会让「隐藏线」和退群时间混在一起，语义混乱。
+        let membership = self.convs.get_membership(conversation_id, actor_id).await?;
+        if !can_read(membership.as_ref()) {
+            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
+        }
+
+        // 隐藏到当前最后一条。没有消息时是 0（等于不隐藏任何东西，
+        // 但会话本来也没内容，列表会显示「还没有消息」）。
+        let hidden_before = self
+            .msgs
+            .last_message(conversation_id)
+            .await?
+            .map(|m| m.seq)
+            .unwrap_or(0);
+
+        let mut hide = self
+            .hides
+            .get(actor_id, conversation_id)
+            .await?
+            .unwrap_or_else(|| ConversationHide::none(actor_id.clone(), conversation_id.clone()));
+        hide.hidden_before_seq = hidden_before;
+        self.hides.upsert(&hide).await?;
+
+        Ok(hidden_before)
+    }
+}
+
+/// 删除会话。
+///
+/// ## 只允许已解散的群
+///
+/// 私聊和活跃的群不能删。理由是：删了之后别人发消息，用户收不到提醒，
+/// 会以为服务器坏了。已解散的群不会有新消息（服务端拒绝发送），删掉
+/// 就真的不会回来了。
+///
+/// 想「不看某个活跃会话」，正确做法是「删除聊天记录」——它会随新消息
+/// 自动回来。
+pub struct HideConversation {
+    convs: Arc<dyn ConversationStore>,
+    hides: Arc<dyn ConversationHideStore>,
+}
+
+impl HideConversation {
+    pub fn new(convs: Arc<dyn ConversationStore>, hides: Arc<dyn ConversationHideStore>) -> Self {
+        Self { convs, hides }
+    }
+
+    pub async fn execute(
+        &self,
+        actor_id: &UserId,
+        conversation_id: &ConversationId,
+    ) -> Result<()> {
+        let conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
+
+        let membership = self.convs.get_membership(conversation_id, actor_id).await?;
+        if !can_read(membership.as_ref()) {
+            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
+        }
+
+        if !conversation.is_dissolved() {
+            return Err(AppError::conflict(
+                conv::NOT_DISSOLVED,
+                "这个会话还没解散，不能删除。不想看的话用「删除聊天记录」",
+            ));
+        }
+
+        let mut hide = self
+            .hides
+            .get(actor_id, conversation_id)
+            .await?
+            .unwrap_or_else(|| ConversationHide::none(actor_id.clone(), conversation_id.clone()));
+        hide.hidden_entirely = true;
+        self.hides.upsert(&hide).await?;
+
+        Ok(())
     }
 }
 

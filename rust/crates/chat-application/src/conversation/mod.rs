@@ -4,6 +4,6 @@ pub mod services;
 
 pub use services::{
     ConversationDetail, ConversationSummary, CreateConversation, DissolveConversation,
-    GetConversation, InviteMember, KickMember, LeaveConversation, ListConversations, MemberView,
-    RenameConversation, SetRole,
+    GetConversation, HideConversation, HideMessages, InviteMember, KickMember, LeaveConversation,
+    ListConversations, MemberView, RenameConversation, SetRole,
 };

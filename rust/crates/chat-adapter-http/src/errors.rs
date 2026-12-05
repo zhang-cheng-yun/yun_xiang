@@ -48,6 +48,9 @@ const PREFIX_STATUS: &[(&str, u16)] = &[
     ("conv.dissolved", 409),
     ("conv.already_member", 409),
     ("conv.owner_must_transfer", 409),
+    // 想删一个还没解散的群。是状态冲突不是参数错误——群本身没问题，
+    // 只是当前状态下不允许这个操作。
+    ("conv.not_dissolved", 409),
     ("msg.duplicate_id", 409),
     ("rich.frozen", 409),
     ("agent.quota_exceeded", 409),
@@ -136,6 +139,7 @@ mod tests {
         assert_eq!(status_for(conv::NOT_MEMBER, 400), 403);
         assert_eq!(status_for(conv::NOT_OWNER, 400), 403);
         assert_eq!(status_for(conv::DISSOLVED, 400), 409);
+        assert_eq!(status_for(conv::NOT_DISSOLVED, 400), 409);
         assert_eq!(status_for(conv::ALREADY_MEMBER, 400), 409);
         assert_eq!(status_for(msg::DUPLICATE_ID, 400), 409);
         assert_eq!(status_for(msg::TOO_LARGE, 400), 413);

@@ -9,7 +9,8 @@
 use std::sync::Arc;
 
 use chat_capability::{
-    Clock, ConversationStore, Event, EventBus, FileStore, IdGenerator, MessageStore, StateStore,
+    Clock, ConversationHideStore, ConversationStore, Event, EventBus, FileStore, IdGenerator,
+    MessageStore, StateStore,
 };
 use chat_common::error_codes::{conv, msg};
 use chat_common::errors::{AppError, Result};
@@ -130,6 +131,7 @@ pub struct ListHistory {
     convs: Arc<dyn ConversationStore>,
     msgs: Arc<dyn MessageStore>,
     states: Arc<dyn StateStore>,
+    hides: Arc<dyn ConversationHideStore>,
     limits: Limits,
 }
 
@@ -138,12 +140,14 @@ impl ListHistory {
         convs: Arc<dyn ConversationStore>,
         msgs: Arc<dyn MessageStore>,
         states: Arc<dyn StateStore>,
+        hides: Arc<dyn ConversationHideStore>,
         limits: Limits,
     ) -> Self {
         Self {
             convs,
             msgs,
             states,
+            hides,
             limits,
         }
     }
@@ -182,12 +186,30 @@ impl ListHistory {
             None
         };
 
+        // 这个用户对这个会话的隐藏状态。一次查询拿全，够两个条件用。
+        let hide = self.hides.get(actor_id, conversation_id).await?;
+
+        // 会话被整个「删除」了 → 历史也藏起来。
+        //
+        // 正常情况下用户删了会话就不会再点进来。但旧版本的客户端、
+        // 或者 notify 推送点进来时还带着会话 id，所以这里也要挡。
+        if hide.as_ref().map(|h| h.hidden_entirely).unwrap_or(false) {
+            return Ok(Vec::new());
+        }
+
+        // 「删除聊天记录」后，更早的消息对这个人不可见。
+        //
+        // 无论 after_seq 还是 before_seq 模式都要带上这个下限——否则用户
+        // 删完记录，往上一翻又全回来了。
+        let hidden_before = hide.as_ref().map(|h| h.hidden_before_seq).unwrap_or(0);
+
         let messages = self
             .msgs
             .list_history(
                 conversation_id,
                 window.after_seq,
                 before_seq,
+                hidden_before,
                 window.limit,
                 since_ts,
             )

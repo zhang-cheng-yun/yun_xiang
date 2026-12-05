@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use chat_application::attachment::UploadImage;
 use chat_application::conversation::{
-    CreateConversation, DissolveConversation, GetConversation, InviteMember, KickMember,
-    LeaveConversation, ListConversations, RenameConversation, SetRole,
+    CreateConversation, DissolveConversation, GetConversation, HideConversation, HideMessages,
+    InviteMember, KickMember, LeaveConversation, ListConversations, RenameConversation, SetRole,
 };
 use chat_application::friendship::{
     AcceptFriendRequest, ListFriends, ListIncomingRequests, ListOutgoingRequests,
@@ -33,7 +33,8 @@ use chat_application::presence::{GetReadPositions, MarkRead, SendTyping};
 use chat_application::richtext::PrepareRichMessage;
 use chat_capability::{
     Clock, ConversationStore, EventBus, FileStore, FriendRequestStore, FriendshipStore, GrantStore,
-    IdGenerator, MessageStore, PreferenceStore, ReadStore, StateStore, TokenStore, UserStore,
+    ConversationHideStore, IdGenerator, MessageStore, PreferenceStore, ReadStore, StateStore,
+    TokenStore, UserStore,
 };
 use chat_common::Config;
 
@@ -60,6 +61,7 @@ pub struct AppDeps {
     pub preferences: Arc<dyn PreferenceStore>,
     pub grants: Arc<dyn GrantStore>,
     pub reads: Arc<dyn ReadStore>,
+    pub conversation_hides: Arc<dyn ConversationHideStore>,
     pub friendships: Arc<dyn FriendshipStore>,
     pub friend_requests: Arc<dyn FriendRequestStore>,
     pub files: Arc<dyn FileStore>,
@@ -85,6 +87,8 @@ pub struct AppDeps {
     pub dissolve_conversation: Arc<DissolveConversation>,
     pub rename_conversation: Arc<RenameConversation>,
     pub set_role: Arc<SetRole>,
+    pub hide_messages: Arc<HideMessages>,
+    pub hide_conversation: Arc<HideConversation>,
 
     pub send_message: Arc<SendMessage>,
     pub list_history: Arc<ListHistory>,

@@ -106,6 +106,29 @@ CREATE TABLE IF NOT EXISTS read_positions (
     PRIMARY KEY (user_id, conversation_id)
 );
 
+-- 每个用户对每个会话的「隐藏」记录。
+--
+-- 用来实现「删除聊天记录」和「删除会话」。两者是**按用户**的：
+-- 我删了，别人那边不受影响，消息本身也不从数据库删。
+--
+-- 为什么不真删：群聊里 A 删掉的消息，B 还想看。真要支持「双方都删」
+-- 得先有个权限模型（谁能删谁说的话），那是另一个功能。
+--
+-- 两个字段对应两种操作：
+--   hidden_before_seq  删除聊天记录 —— 隐藏到某个 seq，有新消息会重新出现
+--   hidden_entirely    删除会话     —— 永久不显示（只允许已解散的群）
+--
+-- 为什么用 seq 而不是时间：seq 是单调递增的整数，没有并列；
+-- 时间戳可能撞（同一毫秒发两条），边界会算错。
+CREATE TABLE IF NOT EXISTS conversation_hides (
+    user_id           TEXT NOT NULL REFERENCES users(id),
+    conversation_id   TEXT NOT NULL REFERENCES conversations(id),
+    hidden_before_seq INTEGER NOT NULL DEFAULT 0,
+    hidden_entirely   INTEGER NOT NULL DEFAULT 0,
+    updated_at        INTEGER NOT NULL,
+    PRIMARY KEY (user_id, conversation_id)
+);
+
 CREATE TABLE IF NOT EXISTS user_preferences (
     user_id    TEXT NOT NULL REFERENCES users(id),
     key        TEXT NOT NULL,

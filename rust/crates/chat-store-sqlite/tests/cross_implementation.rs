@@ -205,7 +205,7 @@ async fn reads_three_kinds_of_messages() {
     let msgs = SqliteMessageStore::new(db.pool().clone());
     let conv_id = ConversationId::new(&ids.conversation);
 
-    let history = msgs.list_history(&conv_id, 0, None, 100, None).await.unwrap();
+    let history = msgs.list_history(&conv_id, 0, None, 0, 100, None).await.unwrap();
     assert_eq!(history.len(), 3);
 
     // 按 seq 升序

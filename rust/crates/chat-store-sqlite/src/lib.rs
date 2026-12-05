@@ -18,6 +18,7 @@
 //! 用会报错。Rust 这边 sqlx 的连接池本来就处理了线程安全，新建连接反而要
 //! 重复执行 `PRAGMA foreign_keys = ON`，容易漏。所以用池。
 
+pub mod conversation_hide_store;
 pub mod conversation_store;
 pub mod database;
 pub mod file_store;

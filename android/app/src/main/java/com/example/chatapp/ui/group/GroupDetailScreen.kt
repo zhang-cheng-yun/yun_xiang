@@ -45,6 +45,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.common.MessageDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -341,21 +343,16 @@ fun GroupDetailScreen(
 
     // ---------- 踢人确认 ----------
     pendingKick?.let { member ->
-        AlertDialog(
-            onDismissRequest = { pendingKick = null },
-            title = { Text("移出「${member.user.displayName}」？") },
-            text = { Text("对方会从群成员列表里消失，但历史消息保留。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.kick(member.user.id)
-                    pendingKick = null
-                }) {
-                    Text("移出", color = MaterialTheme.colorScheme.error)
-                }
+        ConfirmDialog(
+            title = "移出「${member.user.displayName}」？",
+            body = "对方会从群成员列表里消失，但历史消息保留。",
+            confirmText = "移出",
+            danger = true,
+            onConfirm = {
+                vm.kick(member.user.id)
+                pendingKick = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingKick = null }) { Text("取消") }
-            },
+            onDismiss = { pendingKick = null },
         )
     }
 
@@ -430,41 +427,28 @@ fun GroupDetailScreen(
 
     // ---------- 退群确认 ----------
     if (confirmLeave) {
-        AlertDialog(
-            onDismissRequest = { confirmLeave = false },
-            title = { Text("退出群聊？") },
-            text = {
-                Text(
-                    if (state.iAmOwner) {
-                        "你是群主。退群前必须先把群主转给别人——" +
-                            "否则这个群就没有人管了。"
-                    } else {
-                        "退群后仍能看到之前的历史消息，但收不到新消息。"
-                    }
-                )
+        ConfirmDialog(
+            title = "退出群聊？",
+            body = if (state.iAmOwner) {
+                "你是群主。退群前必须先把群主转给别人——否则这个群就没有人管了。"
+            } else {
+                "退群后仍能看到之前的历史消息，但收不到新消息。"
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.leave()
-                        confirmLeave = false
-                    }
-                ) {
-                    Text("退出", color = MaterialTheme.colorScheme.error)
-                }
+            confirmText = "退出",
+            danger = true,
+            onConfirm = {
+                vm.leave()
+                confirmLeave = false
             },
-            dismissButton = {
-                TextButton(onClick = { confirmLeave = false }) { Text("取消") }
-            },
+            onDismiss = { confirmLeave = false },
         )
     }
 
     // ---------- 解散确认 ----------
     if (confirmDissolve) {
-        AlertDialog(
-            onDismissRequest = { confirmDissolve = false },
-            title = { Text("解散「${state.title}」？") },
-            text = {
+        ConfirmDialog(
+            title = "解散「${state.title}」？",
+            body = {
                 Column {
                     Text("所有成员都会被移出，之后不能在这个群里发消息。")
                     Spacer(Modifier.height(8.dp))
@@ -475,31 +459,22 @@ fun GroupDetailScreen(
                     )
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.dissolve()
-                        confirmDissolve = false
-                    }
-                ) {
-                    Text("解散", color = MaterialTheme.colorScheme.error)
-                }
+            confirmText = "解散",
+            danger = true,
+            onConfirm = {
+                vm.dissolve()
+                confirmDissolve = false
             },
-            dismissButton = {
-                TextButton(onClick = { confirmDissolve = false }) { Text("取消") }
-            },
+            onDismiss = { confirmDissolve = false },
         )
     }
 
     // ---------- 操作失败 ----------
     state.actionError?.let { err ->
-        AlertDialog(
-            onDismissRequest = { vm.clearActionError() },
-            title = { Text("操作失败") },
-            text = { Text(err) },
-            confirmButton = {
-                TextButton(onClick = { vm.clearActionError() }) { Text("知道了") }
-            },
+        MessageDialog(
+            title = "操作失败",
+            text = err,
+            onDismiss = { vm.clearActionError() },
         )
     }
 }

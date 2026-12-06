@@ -57,6 +57,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.common.MessageDialog
 import com.example.chatapp.ui.common.UserAvatar
 
 /**
@@ -231,10 +233,9 @@ fun AgentsScreen(
 
     // ---------- 删除确认 ----------
     pendingDelete?.let { agent ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("删除 @${agent.handle}？") },
-            text = {
+        ConfirmDialog(
+            title = "删除 @${agent.handle}？",
+            body = {
                 Column {
                     Text("删除后：")
                     Spacer(Modifier.height(6.dp))
@@ -249,31 +250,22 @@ fun AgentsScreen(
                     )
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.delete(agent.handle)
-                        pendingDelete = null
-                    },
-                ) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
-                }
+            confirmText = "删除",
+            danger = true,
+            onConfirm = {
+                vm.delete(agent.handle)
+                pendingDelete = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
-            },
+            onDismiss = { pendingDelete = null },
         )
     }
 
     // ---------- 删除失败 ----------
     state.deleteError?.let { err ->
-        AlertDialog(
-            onDismissRequest = { vm.clearDeleteError() },
-            title = { Text("删除失败") },
-            text = { Text(err) },
-            confirmButton = {
-                TextButton(onClick = { vm.clearDeleteError() }) { Text("知道了") }
-            },
+        MessageDialog(
+            title = "删除失败",
+            text = err,
+            onDismiss = { vm.clearDeleteError() },
         )
     }
 }

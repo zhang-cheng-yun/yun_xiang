@@ -297,13 +297,37 @@ async fn reset_agent_token(
         .as_ref()
         .and_then(|b| b.0.reset_password.as_deref());
 
+    // 未登录的调用方走「重置密码」这条路，等于一次在线密码尝试。
+    // 复用登录的失败计数：5 次锁 60 秒，锁定期内不进 argon2。
+    let throttle_key = format!("reset:{}", handle.trim_start_matches('@').to_lowercase());
+    if requester.is_none() {
+        if let Some(wait) = deps.login_throttle.retry_after(&throttle_key) {
+            return Err(into_response(
+                AppError::new(
+                    ErrorKind::RateLimited,
+                    auth::TOO_MANY_ATTEMPTS,
+                    "尝试次数太多，请稍后再试",
+                )
+                .with_details("retry_after_seconds", wait.as_secs().max(1)),
+            ));
+        }
+    }
+
     match deps
         .reset_agent_token
         .execute(requester, &handle, password)
         .await
     {
-        Ok(token) => Ok(Json(json!({ "token": token }))),
-        Err(e) => Err(into_response(e)),
+        Ok(token) => {
+            deps.login_throttle.record_success(&throttle_key);
+            Ok(Json(json!({ "token": token })))
+        }
+        Err(e) => {
+            if requester.is_none() && e.code == chat_common::error_codes::agent::NOT_OWNER {
+                deps.login_throttle.record_failure(&throttle_key);
+            }
+            Err(into_response(e))
+        }
     }
 }
 

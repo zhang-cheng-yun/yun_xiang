@@ -563,29 +563,54 @@ impl ResetAgentToken {
         reset_password: Option<&str>,
     ) -> Result<String> {
         let normalized = normalize_handle(agent_handle);
-        let agent = self
-            .users
-            .get_by_handle(&normalized)
-            .await?
-            .ok_or_else(|| {
-                AppError::not_found(user::NOT_FOUND, format!("没有找到 @{normalized}"))
-            })?;
+
+        // 未认证的调用方（只带重置密码那条路）：三种失败要回同一个错误。
+        //
+        // 否则 404（没这个账号）/ 400（不是 agent）/ 403（密码错）合起来就是一个
+        // 免费的用户名枚举器——这个接口是唯一不需要登录就能查 handle 的。
+        // 已认证的调用方是 owner 在调试，保留细分错误更有用。
+        let anonymous = requester_id.is_none();
+        let opaque = || {
+            AppError::forbidden(
+                agent_codes::NOT_OWNER,
+                "无法重置这个 agent 的 token：handle 不存在、不是 agent，或者密码不对",
+            )
+        };
+
+        let agent = match self.users.get_by_handle(&normalized).await? {
+            Some(agent) => agent,
+            None => {
+                return Err(if anonymous {
+                    opaque()
+                } else {
+                    AppError::not_found(user::NOT_FOUND, format!("没有找到 @{normalized}"))
+                })
+            }
+        };
 
         if agent.kind != UserKind::Agent {
-            return Err(AppError::validation(
-                agent_codes::NOT_AN_AGENT,
-                format!(
-                    "@{normalized} 不是 agent 账号。这个接口只能重置 agent 的 token，\
-                     人类账号请用密码重新登录"
-                ),
-            ));
+            return Err(if anonymous {
+                opaque()
+            } else {
+                AppError::validation(
+                    agent_codes::NOT_AN_AGENT,
+                    format!(
+                        "@{normalized} 不是 agent 账号。这个接口只能重置 agent 的 token，\
+                         人类账号请用密码重新登录"
+                    ),
+                )
+            });
         }
 
         if agent.is_deleted() {
-            return Err(AppError::not_found(
-                user::NOT_FOUND,
-                format!("@{normalized} 已被删除，不能再重置"),
-            ));
+            return Err(if anonymous {
+                opaque()
+            } else {
+                AppError::not_found(
+                    user::NOT_FOUND,
+                    format!("@{normalized} 已被删除，不能再重置"),
+                )
+            });
         }
 
         // 方式 A：调用者就是这个 agent 的 owner

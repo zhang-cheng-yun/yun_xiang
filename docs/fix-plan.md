@@ -12,13 +12,13 @@
 
 | ID | 问题 | 位置 | 状态 |
 |---|---|---|---|
-| P0-1 | 登录后 WebSocket 永久不重连 | `ChatApp/ui/AppViewModel.kt:252` | 进行中 |
-| P0-2 | 退群/被踢者能永久读新消息 | `chat-domain/.../permissions.rs:25`、`message_store.rs` | 待修 |
-| P0-3 | 私聊可拉第三人/踢人/解散 | `chat-domain/.../permissions.rs:41,52,77,127` | 待修 |
-| P0-4 | 僵尸 ChatViewModel 上报已读，吞掉未读 | `ChatApp/ui/chat/ChatViewModel.kt`、`RootScreen.kt` | 待修 |
-| P0-5 | 富消息状态读改写丢更新；per_user 状态广播全员 | `chat-application/.../interaction/services.rs:93` | 待修 |
-| P0-6 | WS 无界队列（可 OOM） | `chat-adapter-http/src/connection_registry.rs:59` | 待修 |
-| P0-7 | argon2 同步跑在 async worker，无限流 | `chat-application/.../identity/services.rs:201` | 待修 |
+| P0-1 | 登录后 WebSocket 永久不重连 | `ChatApp/ui/AppViewModel.kt:252` | 已修（6288872） |
+| P0-2 | 退群/被踢者能永久读新消息 | `message_store.rs` 加 `until_ts` | 已修（775ff2c） |
+| P0-3 | 私聊可拉第三人/踢人/解散 | `permissions.rs:41,52,77,127` | 已修（4f8b860） |
+| P0-4 | 僵尸 ChatViewModel 上报已读，吞掉未读 | `ChatViewModel.onEnter/onLeave` | 已修（bd377a4） |
+| P0-5 | 富消息状态读改写丢更新；per_user 状态广播全员 | `interaction/services.rs` | 已修（70a4e03） |
+| P0-6 | WS 无界队列（可 OOM） | `connection_registry.rs` | 已修（ec974a4） |
+| P0-7 | argon2 同步跑在 async worker，无限流 | `identity/services.rs` + `throttle.rs` | 已修（48eab5b） |
 
 ## P1：数据一致性
 

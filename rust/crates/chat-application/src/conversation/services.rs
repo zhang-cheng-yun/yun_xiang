@@ -21,8 +21,7 @@ use chat_domain::conversation::permissions::{
     can_dissolve, can_invite, can_kick, can_rename, can_set_role, direct_key_for,
 };
 use chat_domain::conversation::{
-    Conversation, ConversationKind, HistoryVisibility, MemberRole, Membership, Visibility,
-    DEFAULT_RICH_FREEZE_SECONDS, MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS,
+    Conversation, ConversationKind, MemberRole, Membership, MAX_GROUP_MEMBERS, MIN_GROUP_MEMBERS,
 };
 use chat_domain::identity::{User, UserKind};
 use chat_domain::messaging::Message;
@@ -154,13 +153,12 @@ impl CreateConversation {
             if !still_active {
                 let role = self.rejoin_role(&existing.id).await?;
                 self.convs
-                    .add_member(&Membership {
-                        conversation_id: existing.id.clone(),
-                        user_id: actor.id.clone(),
+                    .add_member(&Membership::active(
+                        existing.id.clone(),
+                        actor.id.clone(),
                         role,
-                        joined_at: self.clock.now(),
-                        left_at: None,
-                    })
+                        self.clock.now(),
+                    ))
                     .await?;
                 self.events.publish(Event::MemberJoined {
                     conversation_id: existing.id.clone(),
@@ -181,41 +179,33 @@ impl CreateConversation {
         }
 
         let now = self.clock.now();
-        let conversation = Conversation {
-            id: ConversationId::new(self.ids.generate()),
-            kind: ConversationKind::Direct,
-            title: None,
-            created_by: actor.id.clone(),
-            direct_key: Some(key),
-            visibility: Visibility::Private,
-            history_visibility: HistoryVisibility::Open,
-            rich_freeze_after_seconds: DEFAULT_RICH_FREEZE_SECONDS,
-            dissolved_at: None,
-            created_at: now,
-        };
+        let conversation = Conversation::new_direct(
+            ConversationId::new(self.ids.generate()),
+            actor.id.clone(),
+            key,
+            now,
+        );
 
         // 私聊没有「群主」的管理语义，创建者标成 owner 只是为了满足
         // 「会话必须有一个 owner」这个不变量。
         self.convs
             .create(
                 &conversation,
-                &Membership {
-                    conversation_id: conversation.id.clone(),
-                    user_id: actor.id.clone(),
-                    role: MemberRole::Owner,
-                    joined_at: now,
-                    left_at: None,
-                },
+                &Membership::active(
+                    conversation.id.clone(),
+                    actor.id.clone(),
+                    MemberRole::Owner,
+                    now,
+                ),
             )
             .await?;
         self.convs
-            .add_member(&Membership {
-                conversation_id: conversation.id.clone(),
-                user_id: other.id.clone(),
-                role: MemberRole::Member,
-                joined_at: now,
-                left_at: None,
-            })
+            .add_member(&Membership::active(
+                conversation.id.clone(),
+                other.id.clone(),
+                MemberRole::Member,
+                now,
+            ))
             .await?;
 
         // 告诉双方「这个会话出现了」。
@@ -296,18 +286,12 @@ impl CreateConversation {
         }
 
         let now = self.clock.now();
-        let conversation = Conversation {
-            id: ConversationId::new(self.ids.generate()),
-            kind: ConversationKind::Group,
-            title: Some(clean_title),
-            created_by: actor.id.clone(),
-            direct_key: None,
-            visibility: Visibility::Private,
-            history_visibility: HistoryVisibility::Open,
-            rich_freeze_after_seconds: DEFAULT_RICH_FREEZE_SECONDS,
-            dissolved_at: None,
-            created_at: now,
-        };
+        let conversation = Conversation::new_group(
+            ConversationId::new(self.ids.generate()),
+            clean_title,
+            actor.id.clone(),
+            now,
+        );
 
         // 先把所有成员都校验完，再一次性写库。
         //
@@ -317,13 +301,12 @@ impl CreateConversation {
 
         // agent 建群时 owner 是它的所有者，agent 自己作为普通成员加入。
         if owner_id != actor.id {
-            memberships.push(Membership {
-                conversation_id: conversation.id.clone(),
-                user_id: actor.id.clone(),
-                role: MemberRole::Member,
-                joined_at: now,
-                left_at: None,
-            });
+            memberships.push(Membership::active(
+                conversation.id.clone(),
+                actor.id.clone(),
+                MemberRole::Member,
+                now,
+            ));
         }
 
         for user_id in others {
@@ -334,25 +317,23 @@ impl CreateConversation {
             let target = self.require_user(user_id).await?;
             // 和邀请共用同一套规则：别人的 agent、已删除的账号都不能直接塞进来
             ensure_invitable(&actor.id, &target)?;
-            memberships.push(Membership {
-                conversation_id: conversation.id.clone(),
-                user_id: user_id.clone(),
-                role: MemberRole::Member,
-                joined_at: now,
-                left_at: None,
-            });
+            memberships.push(Membership::active(
+                conversation.id.clone(),
+                user_id.clone(),
+                MemberRole::Member,
+                now,
+            ));
         }
 
         self.convs
             .create_with_members(
                 &conversation,
-                &Membership {
-                    conversation_id: conversation.id.clone(),
-                    user_id: owner_id.clone(),
-                    role: MemberRole::Owner,
-                    joined_at: now,
-                    left_at: None,
-                },
+                &Membership::active(
+                    conversation.id.clone(),
+                    owner_id.clone(),
+                    MemberRole::Owner,
+                    now,
+                ),
                 &memberships,
             )
             .await?;
@@ -485,13 +466,12 @@ impl InviteMember {
         }
 
         let now = self.clock.now();
-        let membership = Membership {
-            conversation_id: conversation_id.clone(),
-            user_id: target_id.clone(),
-            role: MemberRole::Member,
-            joined_at: now,
-            left_at: None,
-        };
+        let membership = Membership::active(
+            conversation_id.clone(),
+            target_id.clone(),
+            MemberRole::Member,
+            now,
+        );
         self.convs.add_member(&membership).await?;
 
         self.events.publish(Event::MemberJoined {

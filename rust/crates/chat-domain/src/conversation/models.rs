@@ -139,6 +139,50 @@ pub struct Conversation {
 }
 
 impl Conversation {
+    /// 新建一个群：私有、历史全可见、富消息按默认时长冻结。
+    ///
+    /// 这三个「默认值」以前在建群和建私聊两处各写一遍字面量，改一个容易漏另一个。
+    pub fn new_group(
+        id: ConversationId,
+        title: impl Into<String>,
+        created_by: UserId,
+        now: Timestamp,
+    ) -> Self {
+        Self {
+            id,
+            kind: ConversationKind::Group,
+            title: Some(title.into()),
+            created_by,
+            direct_key: None,
+            visibility: Visibility::Private,
+            history_visibility: HistoryVisibility::Open,
+            rich_freeze_after_seconds: DEFAULT_RICH_FREEZE_SECONDS,
+            dissolved_at: None,
+            created_at: now,
+        }
+    }
+
+    /// 新建一个私聊。`direct_key` 由 `permissions::direct_key_for` 生成。
+    pub fn new_direct(
+        id: ConversationId,
+        created_by: UserId,
+        direct_key: String,
+        now: Timestamp,
+    ) -> Self {
+        Self {
+            id,
+            kind: ConversationKind::Direct,
+            title: None,
+            created_by,
+            direct_key: Some(direct_key),
+            visibility: Visibility::Private,
+            history_visibility: HistoryVisibility::Open,
+            rich_freeze_after_seconds: DEFAULT_RICH_FREEZE_SECONDS,
+            dissolved_at: None,
+            created_at: now,
+        }
+    }
+
     pub fn is_dissolved(&self) -> bool {
         self.dissolved_at.is_some()
     }
@@ -159,6 +203,24 @@ pub struct Membership {
 }
 
 impl Membership {
+    /// 一条「在群里且没退出」的成员关系。
+    ///
+    /// 之前这个五字段字面量在用例里写了 7 遍，每次都要记得 `left_at: None`。
+    pub fn active(
+        conversation_id: ConversationId,
+        user_id: UserId,
+        role: MemberRole,
+        joined_at: Timestamp,
+    ) -> Self {
+        Self {
+            conversation_id,
+            user_id,
+            role,
+            joined_at,
+            left_at: None,
+        }
+    }
+
     pub fn is_active(&self) -> bool {
         self.left_at.is_none()
     }

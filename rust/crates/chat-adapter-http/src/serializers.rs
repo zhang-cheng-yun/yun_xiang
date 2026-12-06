@@ -10,9 +10,8 @@ use chat_capability::StoredFile;
 use chat_domain::conversation::{Conversation, MemberRole, Membership};
 use chat_domain::friendship::{FriendRequest, RequestStatus};
 use chat_domain::identity::User;
-use chat_domain::interaction::MessageState;
 use chat_domain::messaging::{Message, MessageKind, StateScope};
-use chat_domain::shared::{RichContent, Timestamp};
+use chat_domain::shared::RichContent;
 use serde_json::{json, Value};
 
 pub fn user_to_json(user: &User) -> Value {
@@ -133,15 +132,6 @@ pub fn message_to_json(
     })
 }
 
-pub fn message_state_to_json(state: &MessageState) -> Value {
-    json!({
-        "message_id": state.message_id.as_str(),
-        "scope_key": state.scope_key,
-        "data": state.data,
-        "updated_at": state.updated_at.as_millis(),
-    })
-}
-
 pub fn read_position_to_json(position: &ReadPosition) -> Value {
     json!({
         "user_id": position.user_id.as_str(),
@@ -179,17 +169,12 @@ pub fn stored_file_to_json(file: &StoredFile) -> Value {
     })
 }
 
-/// 时间戳 → 毫秒数。给需要直接输出时间的地方用。
-pub fn ts(ts: Timestamp) -> i64 {
-    ts.as_millis()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use chat_domain::identity::{OwnerType, UserKind};
     use chat_domain::messaging::MessageSegment;
-    use chat_domain::shared::{ConversationId, MessageId, UserId};
+    use chat_domain::shared::{ConversationId, MessageId, Timestamp, UserId};
 
     fn user() -> User {
         User {

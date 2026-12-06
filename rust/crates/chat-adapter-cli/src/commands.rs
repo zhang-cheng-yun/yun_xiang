@@ -3,15 +3,13 @@
 //! 每个命令做三件事：拼请求、解析响应、决定输出什么字段。业务规则全在
 //! 服务端，这里不重复判断。
 
-use std::collections::BTreeMap;
-
 use serde_json::{json, Map, Value};
 
 use crate::cli::{
     Cli, Command, ConvCommand, FileCommand, FriendCommand, MsgCommand, PrefCommand, StateCommand,
 };
 use crate::client::{ApiClient, CliError};
-use crate::output::{emit_json, EXIT_OK, EXIT_USAGE};
+use crate::output::{emit_json, EXIT_USAGE};
 
 /// 命令的最终结果：要么成功（已输出），要么失败（带退出码）。
 pub type CommandResult = Result<(), (i32, Map<String, Value>)>;
@@ -766,17 +764,6 @@ fn usage_error(code: &str, message: &str) -> CliError {
         exit_code: EXIT_USAGE,
         payload: error_payload(code, message),
     }
-}
-
-/// 让编译器确认 `EXIT_OK` 被用到（成功路径由 `run` 返回 `Ok(())`）。
-#[allow(dead_code)]
-const _: i32 = EXIT_OK;
-
-/// 让 `BTreeMap` 的导入有用处（`emit_json` 内部用它，这里只是避免
-/// 编译器因为只在文档注释里提到而报警告）。
-#[allow(dead_code)]
-fn _btree() -> BTreeMap<String, Value> {
-    BTreeMap::new()
 }
 
 #[cfg(test)]

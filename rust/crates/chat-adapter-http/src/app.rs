@@ -7,7 +7,6 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use chat_common::Config;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::auth::AuthContext;
@@ -61,21 +60,4 @@ async fn health() -> (StatusCode, Json<serde_json::Value>) {
         StatusCode::OK,
         Json(serde_json::json!({ "ok": true, "version": VERSION })),
     )
-}
-
-/// 供测试用：拿一份最小的配置。
-pub fn test_config(data_dir: impl Into<std::path::PathBuf>) -> Config {
-    let dir = data_dir.into();
-    Config {
-        data_dir: dir.clone(),
-        database_url: format!("sqlite://{}", dir.join("chat.db").display()),
-        host: "127.0.0.1".to_string(),
-        port: 0,
-        log_level: "INFO".to_string(),
-        token_ttl_seconds: 86_400,
-        agent_token_ttl_seconds: 31_536_000,
-        limits: chat_common::Limits::default(),
-        allow_open_registration: true,
-        web_dir: dir.join("web"),
-    }
 }

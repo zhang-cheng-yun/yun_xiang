@@ -342,10 +342,3 @@ async fn delete_agent(
         Err(e) => Err(into_response(e)),
     }
 }
-
-/// 让 `AppError` 也能直接用 `?`。目前路由里都是显式 match，这里留个占位
-/// 说明为什么不这么做：显式 match 让每个端点的错误路径一眼可见。
-#[allow(dead_code)]
-fn _error_to_response(error: AppError) -> (StatusCode, Json<Value>) {
-    into_response(error)
-}

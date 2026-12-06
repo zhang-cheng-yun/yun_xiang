@@ -289,17 +289,6 @@ impl Database {
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    /// 开一个事务，用 `BEGIN IMMEDIATE` 立刻拿写锁。
-    ///
-    /// 分配消息序号必须用它：默认的 `BEGIN DEFERRED` 要等到第一次写才拿锁，
-    /// 两个并发请求可能都读到同一个 `next_seq`，然后第二个写入失败或撞号。
-    pub async fn begin_immediate(&self) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
-        self.pool
-            .begin()
-            .await
-            .map_err(|e| storage_error("开启事务", e))
-    }
 }
 
 /// 把底层错误包成 `AppError`。
@@ -316,11 +305,6 @@ pub fn storage_error(action: &str, error: impl std::fmt::Display) -> AppError {
         "storage.failure",
         format!("{action}失败"),
     )
-}
-
-/// 把「行不存在」和「其他错误」分开。
-pub fn not_found(code: &'static str, message: impl Into<String>) -> AppError {
-    AppError::not_found(code, message)
 }
 
 #[cfg(test)]

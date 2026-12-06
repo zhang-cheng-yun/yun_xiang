@@ -7,7 +7,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chat_common::error_codes::{msg as msg_codes, rich as rich_codes};
+use chat_common::error_codes::rich as rich_codes;
 use chat_common::errors::AppError;
 use chat_domain::interaction::models::ActionRequest;
 use chat_domain::messaging::{MessageDraft, MessageKind, MessageSegment, StateScope};
@@ -313,10 +313,4 @@ async fn dispatch(
         }))),
         Err(e) => Err(into_response(e)),
     }
-}
-
-/// 让编译期确认 `msg_codes` 被用到（错误码在应用层抛，这里只引用）。
-#[allow(dead_code)]
-fn _touch(_: &'static str) -> &'static str {
-    msg_codes::NOT_FOUND
 }

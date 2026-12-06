@@ -111,7 +111,12 @@ mod tests {
         async fn get_by_direct_key(&self, _: &str) -> Result<Option<Conversation>> {
             Ok(None)
         }
-        async fn create(&self, _: &Conversation, _: &Membership) -> Result<()> {
+        async fn create_with_members(
+            &self,
+            _: &Conversation,
+            _: &Membership,
+            _: &[Membership],
+        ) -> Result<()> {
             Ok(())
         }
         async fn list_for_user(&self, _: &UserId) -> Result<Vec<Conversation>> {

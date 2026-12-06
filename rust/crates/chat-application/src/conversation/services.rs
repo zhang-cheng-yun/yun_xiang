@@ -309,8 +309,42 @@ impl CreateConversation {
             created_at: now,
         };
 
+        // 先把所有成员都校验完，再一次性写库。
+        //
+        // 之前是「先建会话 + 群主，再逐个 add_member」：第三个用户不存在时
+        // 接口返回 404，但库里已经留下一个 2 人、谁也没通知过的半成品群。
+        let mut memberships: Vec<Membership> = Vec::with_capacity(others.len() + 1);
+
+        // agent 建群时 owner 是它的所有者，agent 自己作为普通成员加入。
+        if owner_id != actor.id {
+            memberships.push(Membership {
+                conversation_id: conversation.id.clone(),
+                user_id: actor.id.clone(),
+                role: MemberRole::Member,
+                joined_at: now,
+                left_at: None,
+            });
+        }
+
+        for user_id in others {
+            // 群主已经由 create_with_members 加进去了，别重复插（主键会冲突）
+            if *user_id == owner_id {
+                continue;
+            }
+            let target = self.require_user(user_id).await?;
+            // 和邀请共用同一套规则：别人的 agent、已删除的账号都不能直接塞进来
+            ensure_invitable(&actor.id, &target)?;
+            memberships.push(Membership {
+                conversation_id: conversation.id.clone(),
+                user_id: user_id.clone(),
+                role: MemberRole::Member,
+                joined_at: now,
+                left_at: None,
+            });
+        }
+
         self.convs
-            .create(
+            .create_with_members(
                 &conversation,
                 &Membership {
                     conversation_id: conversation.id.clone(),
@@ -319,36 +353,9 @@ impl CreateConversation {
                     joined_at: now,
                     left_at: None,
                 },
+                &memberships,
             )
             .await?;
-
-        // agent 建群时 owner 是它的所有者，agent 自己作为普通成员加入。
-        if owner_id != actor.id {
-            self.convs
-                .add_member(&Membership {
-                    conversation_id: conversation.id.clone(),
-                    user_id: actor.id.clone(),
-                    role: MemberRole::Member,
-                    joined_at: now,
-                    left_at: None,
-                })
-                .await?;
-        }
-
-        for user_id in others {
-            let target = self.require_user(user_id).await?;
-            // 和邀请共用同一套规则：别人的 agent、已删除的账号都不能直接塞进来
-            ensure_invitable(&actor.id, &target)?;
-            self.convs
-                .add_member(&Membership {
-                    conversation_id: conversation.id.clone(),
-                    user_id: user_id.clone(),
-                    role: MemberRole::Member,
-                    joined_at: now,
-                    left_at: None,
-                })
-                .await?;
-        }
 
         self.events.publish(Event::MemberJoined {
             conversation_id: conversation.id.clone(),

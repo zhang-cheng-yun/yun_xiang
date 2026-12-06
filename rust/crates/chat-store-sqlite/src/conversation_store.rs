@@ -95,9 +95,14 @@ impl ConversationStore for SqliteConversationStore {
         Ok(row.as_ref().map(row_to_conversation))
     }
 
-    async fn create(&self, conversation: &Conversation, owner: &Membership) -> Result<()> {
-        // 两步必须在同一个事务里：否则中途失败会留下「会话存在但没有任何
-        // 成员」的孤儿记录，谁也访问不了它，也删不掉。
+    async fn create_with_members(
+        &self,
+        conversation: &Conversation,
+        owner: &Membership,
+        others: &[Membership],
+    ) -> Result<()> {
+        // 所有写入必须在同一个事务里：否则中途失败会留下「会话存在但没有
+        // 任何成员」的孤儿记录，或者一个人数不足、谁也没通知过的半成品群。
         let mut tx = self
             .pool
             .begin()
@@ -149,6 +154,25 @@ impl ConversationStore for SqliteConversationStore {
         .execute(&mut *tx)
         .await
         .map_err(|e| storage_error("创建群主成员关系", e))?;
+
+        for member in others {
+            sqlx::query(
+                "INSERT INTO memberships (conversation_id, user_id, role, joined_at, left_at)
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(member.conversation_id.as_str())
+            .bind(member.user_id.as_str())
+            .bind(match member.role {
+                MemberRole::Owner => "owner",
+                MemberRole::Admin => "admin",
+                MemberRole::Member => "member",
+            })
+            .bind(member.joined_at.as_millis())
+            .bind(member.left_at.map(|t| t.as_millis()))
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| storage_error("添加建群成员", e))?;
+        }
 
         tx.commit()
             .await
@@ -437,6 +461,43 @@ mod tests {
 
         // 会话也不该留下
         assert!(ctx.store.get(&conv.id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn create_with_members_is_atomic() {
+        let ctx = setup().await;
+        let (conv, owner) = group("c1", "u1");
+
+        // 一个是好成员，一个是幽灵用户：整批应该回滚
+        let good = Membership {
+            conversation_id: conv.id.clone(),
+            user_id: UserId::new("u2"),
+            role: MemberRole::Member,
+            joined_at: Timestamp(1000),
+            left_at: None,
+        };
+        let ghost = Membership {
+            conversation_id: conv.id.clone(),
+            user_id: UserId::new("ghost"),
+            role: MemberRole::Member,
+            joined_at: Timestamp(1000),
+            left_at: None,
+        };
+
+        let result = ctx
+            .store
+            .create_with_members(&conv, &owner, &[good, ghost])
+            .await;
+        assert!(result.is_err());
+
+        // 会话、群主、好成员都不该留下
+        assert!(ctx.store.get(&conv.id).await.unwrap().is_none());
+        assert!(ctx
+            .store
+            .get_membership(&conv.id, &UserId::new("u2"))
+            .await
+            .unwrap()
+            .is_none());
     }
 
     #[tokio::test]

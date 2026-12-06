@@ -14,7 +14,24 @@ pub trait ConversationStore: Send + Sync {
 
     /// 创建会话和群主成员关系。两步必须在同一个事务里——否则会出现
     /// 「会话存在但没有任何成员」的孤儿记录，谁也访问不了它。
-    async fn create(&self, conversation: &Conversation, owner: &Membership) -> Result<()>;
+    ///
+    /// 只是一个便捷写法，等价于 [`ConversationStore::create_with_members`]
+    /// 不带其他人。
+    async fn create(&self, conversation: &Conversation, owner: &Membership) -> Result<()> {
+        self.create_with_members(conversation, owner, &[]).await
+    }
+
+    /// 创建会话 + 群主 + 其余成员，**全部在一个事务里**。
+    ///
+    /// 为什么必须有这个：只建「会话 + 群主」再逐个 `add_member` 的话，中途
+    /// 失败（比如第三个用户不存在）会留下一个低于最小人数、也没通知过任何
+    /// 人的半成品群——它会出现在群主的会话列表里，而且谁也没法用。
+    async fn create_with_members(
+        &self,
+        conversation: &Conversation,
+        owner: &Membership,
+        others: &[Membership],
+    ) -> Result<()>;
 
     /// 这个用户参与的所有会话，包括已退出的（`left_at` 非空）。
     async fn list_for_user(&self, user_id: &UserId) -> Result<Vec<Conversation>>;

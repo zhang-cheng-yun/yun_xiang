@@ -13,7 +13,6 @@ chat-capability = { workspace = true }
 async-trait = "0.1"
 tokio = { workspace = true }
 sqlx = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 ulid = { workspace = true }
 sha2 = "0.10"
@@ -22,3 +21,5 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# 交叉验证测试要反序列化 fixture 的 ids.json（生产代码不用 serde）
+serde = { workspace = true }

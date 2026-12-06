@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.remote.SocketStatus
+import com.example.chatapp.ui.common.ConfirmDialog
 
 /**
  * 设置页。
@@ -408,40 +409,30 @@ fun SettingsScreen(
     }
 
     if (showLogoutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showLogoutConfirm = false },
-            title = { Text("退出登录") },
-            text = { Text("退出后需要重新输入密码。聊天记录不会丢失（都在服务器上）。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLogoutConfirm = false
-                        onLogout()
-                    },
-                ) { Text("退出", color = MaterialTheme.colorScheme.error) }
+        ConfirmDialog(
+            title = "退出登录",
+            body = "退出后需要重新输入密码。聊天记录不会丢失（都在服务器上）。",
+            confirmText = "退出",
+            danger = true,
+            onConfirm = {
+                showLogoutConfirm = false
+                onLogout()
             },
-            dismissButton = {
-                TextButton(onClick = { showLogoutConfirm = false }) { Text("取消") }
-            },
+            onDismiss = { showLogoutConfirm = false },
         )
     }
 
     if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("删除偏好键") },
-            text = { Text("确认删除 ${state.selectedKey}？") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        vm.deleteCurrent()
-                    },
-                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+        ConfirmDialog(
+            title = "删除偏好键",
+            body = "确认删除 ${state.selectedKey}？",
+            confirmText = "删除",
+            danger = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                vm.deleteCurrent()
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
-            },
+            onDismiss = { showDeleteConfirm = false },
         )
     }
 }

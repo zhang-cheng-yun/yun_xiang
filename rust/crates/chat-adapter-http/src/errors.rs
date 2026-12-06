@@ -44,6 +44,8 @@ const PREFIX_STATUS: &[(&str, u16)] = &[
     // 属于参数错误，所以是 400
     ("agent.not_an_agent", 400),
     ("auth.agent_cannot_login", 401),
+    // 429：登录失败次数超限
+    ("auth.too_many_attempts", 429),
     // 409 冲突
     ("conv.dissolved", 409),
     ("conv.already_member", 409),

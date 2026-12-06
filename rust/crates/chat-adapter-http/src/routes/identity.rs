@@ -5,7 +5,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chat_application::identity::UpdateProfileInput;
-use chat_common::errors::AppError;
+use chat_common::error_codes::auth;
+use chat_common::errors::{AppError, ErrorKind};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
@@ -86,14 +87,39 @@ struct LoginBody {
 }
 
 async fn login(State(deps): State<AppDeps>, Json(body): Json<LoginBody>) -> ApiResult {
+    // 先看这个用户名是不是刚连续失败过。
+    //
+    // 被锁时直接返回 429，连 argon2 都不跑——否则限速本身又成了一个放大器：
+    // 每个被拒的请求仍然会烧掉 64MiB / 240ms。
+    if let Some(wait) = deps.login_throttle.retry_after(&body.handle) {
+        return Err(into_response(
+            AppError::new(
+                ErrorKind::RateLimited,
+                auth::TOO_MANY_ATTEMPTS,
+                "密码错误次数太多，请稍后再试",
+            )
+            .with_details("retry_after_seconds", wait.as_secs().max(1)),
+        ));
+    }
+
     match deps.login.execute(&body.handle, &body.password).await {
-        Ok(result) => Ok(Json(json!({
-            "ok": true,
-            "token": result.token,
-            "expires_at": result.expires_at.as_millis(),
-            "user": user_to_json(&result.user),
-        }))),
-        Err(e) => Err(into_response(e)),
+        Ok(result) => {
+            deps.login_throttle.record_success(&body.handle);
+            Ok(Json(json!({
+                "ok": true,
+                "token": result.token,
+                "expires_at": result.expires_at.as_millis(),
+                "user": user_to_json(&result.user),
+            })))
+        }
+        Err(e) => {
+            // 只有「凭据不对」才算失败。账号不存在也走同一个错误码（不泄露
+            // 账号是否存在），所以这里计数也包括了「猜用户名」，这是故意的。
+            if e.code == auth::CREDENTIALS_INVALID {
+                deps.login_throttle.record_failure(&body.handle);
+            }
+            Err(into_response(e))
+        }
     }
 }
 

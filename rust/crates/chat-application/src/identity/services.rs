@@ -25,6 +25,31 @@ fn dummy_password_hash() -> &'static str {
     HASH.get_or_init(|| hash_password("dummy-password-used-only-for-timing"))
 }
 
+/// 算密码哈希，但丢进阻塞线程池。
+///
+/// ## 为什么必须 offload
+///
+/// argon2id 的参数是 m=64 MiB、t=3（见 `chat-domain/src/identity/passwords.rs`），
+/// 一次大约 240ms 的**纯 CPU + 64MiB 内存**。直接在 async 任务里调用会占住
+/// 一个 tokio worker 线程：默认 worker 数等于 CPU 核数，几个并发的登录请求
+/// 就能让整个服务（包括 `/health`、消息收发）排队。
+///
+/// 所以统一丢给 `spawn_blocking` 的阻塞线程池。
+async fn hash_password_blocking(password: String) -> String {
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .unwrap_or_default()
+}
+
+/// 校验密码，同样丢进阻塞线程池。见 [`hash_password_blocking`]。
+///
+/// 出错（任务被取消）时返回 `false`：校验失败比放行安全。
+async fn verify_password_blocking(password: String, stored: String) -> bool {
+    tokio::task::spawn_blocking(move || verify_password(&password, &stored))
+        .await
+        .unwrap_or(false)
+}
+
 /// 注册一个人类账号。
 ///
 /// 第一个注册的用户成为管理员。
@@ -95,7 +120,7 @@ impl RegisterUser {
             kind: UserKind::Human,
             owner_type: OwnerType::User,
             owner_id: None,
-            password_hash: Some(hash_password(password)),
+            password_hash: Some(hash_password_blocking(password.to_string()).await),
             avatar_url: None,
             is_admin: is_first,
             created_at: self.clock.now(),
@@ -161,7 +186,8 @@ impl Login {
         let (Some(user), Some(stored)) = (user, stored) else {
             // 账号不存在。仍然做一次哈希校验，让响应时间和「账号存在但密码错」
             // 一致，防止通过时间差枚举用户名。
-            verify_password(password, dummy_password_hash());
+            verify_password_blocking(password.to_string(), dummy_password_hash().to_string())
+                .await;
             return Err(AppError::auth(
                 auth::CREDENTIALS_INVALID,
                 "用户名或密码不正确",
@@ -181,7 +207,8 @@ impl Login {
         //
         // 这里也做一次假校验，保持响应时间一致。
         if user.is_agent() {
-            verify_password(password, dummy_password_hash());
+            verify_password_blocking(password.to_string(), dummy_password_hash().to_string())
+                .await;
             return Err(AppError::auth(
                 auth::AGENT_CANNOT_LOGIN,
                 "agent 账号不能用密码登录。请用它的 token，\
@@ -191,14 +218,15 @@ impl Login {
 
         // 已删除的账号不能登录。用和「密码错」一样的错误，不暴露账号状态。
         if user.is_deleted() {
-            verify_password(password, dummy_password_hash());
+            verify_password_blocking(password.to_string(), dummy_password_hash().to_string())
+                .await;
             return Err(AppError::auth(
                 auth::CREDENTIALS_INVALID,
                 "用户名或密码不正确",
             ));
         }
 
-        if !verify_password(password, &stored) {
+        if !verify_password_blocking(password.to_string(), stored.clone()).await {
             return Err(AppError::auth(
                 auth::CREDENTIALS_INVALID,
                 "用户名或密码不正确",
@@ -567,7 +595,9 @@ impl ResetAgentToken {
 
         // 方式 B：重置密码匹配
         let by_password = match (reset_password, agent.password_hash.as_deref()) {
-            (Some(input), Some(hash)) => verify_password(input, hash),
+            (Some(input), Some(hash)) => {
+                verify_password_blocking(input.to_string(), hash.to_string()).await
+            }
             _ => false,
         };
 
@@ -770,7 +800,7 @@ impl CreateAgent {
             owner_type: OwnerType::User,
             owner_id: Some(owner_id.clone()),
             // 存的是重置密码的哈希。`kind == Agent` 决定了它不能用于登录。
-            password_hash: Some(hash_password(reset_password)),
+            password_hash: Some(hash_password_blocking(reset_password.to_string()).await),
             avatar_url: None,
             is_admin: false,
             created_at: self.clock.now(),

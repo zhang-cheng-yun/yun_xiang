@@ -39,6 +39,7 @@ use chat_capability::{
 use chat_common::Config;
 
 use crate::connection_registry::ConnectionRegistry;
+use crate::throttle::LoginThrottle;
 
 /// 接入层需要的全部依赖。
 ///
@@ -52,6 +53,9 @@ pub struct AppDeps {
     pub events: Arc<dyn EventBus>,
     /// 在线连接。WebSocket 推送用它找人。
     pub connections: ConnectionRegistry,
+
+    /// 登录失败限速。按用户名记失败次数，见 `throttle.rs`。
+    pub login_throttle: Arc<LoginThrottle>,
 
     pub users: Arc<dyn UserStore>,
     pub tokens: Arc<dyn TokenStore>,

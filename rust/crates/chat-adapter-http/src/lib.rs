@@ -8,6 +8,7 @@ pub mod errors;
 pub mod payloads;
 pub mod routes;
 pub mod serializers;
+pub mod throttle;
 pub mod ws;
 
 pub use app::{create_app, VERSION};

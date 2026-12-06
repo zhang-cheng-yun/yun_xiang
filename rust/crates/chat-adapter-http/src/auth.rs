@@ -28,6 +28,39 @@ pub struct Authed {
     pub claims: TokenClaims,
 }
 
+impl Authed {
+    /// 这个 token 允许新建会话吗。
+    ///
+    /// ## 为什么现在才有这个检查
+    ///
+    /// `TokenScope` 从第一天就在 `TokenClaims` 里，但全仓库没有任何地方读它
+    /// ——发出去的 token 一律是默认值（全权限），所以「scope」这个字段等于
+    /// 装饰。只要有一处不检查，将来发受限 token 时那个限制就是假的。
+    pub fn ensure_can_create_conversation(&self) -> Result<(), Rejection> {
+        if self.claims.scope.can_create_conversation {
+            return Ok(());
+        }
+        Err(into_response(AppError::forbidden(
+            chat_common::error_codes::conv::AGENT_ACTION_DENIED,
+            "这个 token 不允许新建会话",
+        )))
+    }
+
+    /// 这个 token 允许发富消息吗。
+    ///
+    /// 富消息是唯一能塞 HTML/CSS 的消息类型，也是安全投入最重的一块。
+    /// 给 agent 发「只能发文本」的 token 时，这里必须真的拦住。
+    pub fn ensure_can_send_rich(&self) -> Result<(), Rejection> {
+        if self.claims.scope.can_send_rich {
+            return Ok(());
+        }
+        Err(into_response(AppError::forbidden(
+            chat_common::error_codes::conv::AGENT_ACTION_DENIED,
+            "这个 token 不允许发送富消息",
+        )))
+    }
+}
+
 /// 只放认证需要的东西，不放整个 `AppDeps`。
 ///
 /// 这样这个提取器不依赖 HTTP 层的其它部分，测试时也容易单独注入。

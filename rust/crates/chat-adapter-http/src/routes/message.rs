@@ -146,6 +146,8 @@ async fn send(
 
     let draft = match body.kind.as_str() {
         "rich" => {
+            // 富消息要单独看 scope：可以给 agent 发「只能发文本」的 token。
+            authed.ensure_can_send_rich()?;
             let Some(rich) = body.rich else {
                 return Err(into_response(AppError::validation(
                     rich_codes::INVALID,

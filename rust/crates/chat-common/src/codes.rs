@@ -141,6 +141,12 @@ pub mod agent {
     /// 单独一个码而不是复用 `auth.forbidden`，是因为客户端能据此给出
     /// 更具体的提示：「这个 agent 不是你的，请联系创建它的人」。
     pub const NOT_OWNER: &str = "agent.not_owner";
+
+    /// agent 想创建 agent。
+    ///
+    /// 不允许派生：否则一个泄露的 agent token 可以层层建号，父 agent 被删
+    /// 时子 agent 也不会跟着消失，清理链条断掉。只有人类账号能创建 agent。
+    pub const AGENT_CANNOT_CREATE_AGENT: &str = "agent.agent_cannot_create_agent";
 }
 
 /// 在线状态。

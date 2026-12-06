@@ -71,6 +71,9 @@ async fn create(
     authed: Authed,
     Json(body): Json<CreateBody>,
 ) -> ApiResult {
+    // scope 里的「能建会话」位现在真的生效了（见 Authed::ensure_can_create_conversation）
+    authed.ensure_can_create_conversation()?;
+
     let kind = match body.kind.as_str() {
         "direct" => ConversationKind::Direct,
         "group" => ConversationKind::Group,

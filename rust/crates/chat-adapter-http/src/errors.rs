@@ -40,6 +40,7 @@ const PREFIX_STATUS: &[(&str, u16)] = &[
     ("auth.registration_closed", 403),
     // agent 相关的权限：不是 owner 不能重置 / 删除
     ("agent.not_owner", 403),
+    ("agent.agent_cannot_create_agent", 403),
     // 500 是兜底，实际不会走到——agent.not_an_agent 是「传错了对象」，
     // 属于参数错误，所以是 400
     ("agent.not_an_agent", 400),

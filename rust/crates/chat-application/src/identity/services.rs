@@ -783,8 +783,21 @@ impl CreateAgent {
         display_name: &str,
         reset_password: &str,
     ) -> Result<CreateAgentResult> {
-        if self.users.get_by_id(owner_id).await?.is_none() {
-            return Err(AppError::not_found(user::NOT_FOUND, "用户不存在"));
+        let owner = match self.users.get_by_id(owner_id).await? {
+            Some(user) => user,
+            None => return Err(AppError::not_found(user::NOT_FOUND, "用户不存在")),
+        };
+
+        // agent 不能再建 agent。
+        //
+        // 不管的话，一个泄露的 agent token 就能层层派生：每层配额是 10 个，
+        // 十层就是 10^10 个账号；而且父 agent 被删时子 agent 不会跟着删，
+        // 清理链条根本断不了。人类账号没有这个限制。
+        if owner.is_agent() {
+            return Err(AppError::forbidden(
+                agent_codes::AGENT_CANNOT_CREATE_AGENT,
+                "agent 不能再创建 agent。需要新 agent 请让它的所有者（人类）来建",
+            ));
         }
 
         let normalized = normalize_handle(handle);

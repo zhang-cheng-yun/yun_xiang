@@ -100,7 +100,6 @@ impl TokenStore for SqliteTokenStore {
             scope,
             expires_at: row.get::<Option<i64>, _>("expires_at").map(Timestamp),
             created_at: Timestamp(row.get::<i64, _>("created_at")),
-            last_used_at: row.get::<Option<i64>, _>("last_used_at").map(Timestamp),
         }))
     }
 

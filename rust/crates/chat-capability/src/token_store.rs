@@ -12,7 +12,6 @@ pub struct TokenRecord {
     pub scope: TokenScope,
     pub expires_at: Option<Timestamp>,
     pub created_at: Timestamp,
-    pub last_used_at: Option<Timestamp>,
 }
 
 #[async_trait]

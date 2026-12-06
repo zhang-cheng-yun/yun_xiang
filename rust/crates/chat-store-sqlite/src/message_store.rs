@@ -138,8 +138,8 @@ async fn insert_message_in_tx(
         "INSERT INTO messages (
             id, conversation_id, seq, sender_id, kind, body, segments_json,
             rich_html, rich_css, actions_json, state_scope, requested_by,
-            origin, reply_to, deleted_at, created_at, file_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+            origin, reply_to, created_at, file_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(message.id.as_str())
     .bind(message.conversation_id.as_str())

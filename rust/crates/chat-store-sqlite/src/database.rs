@@ -36,8 +36,7 @@ CREATE TABLE IF NOT EXISTS tokens (
     token_hash   TEXT NOT NULL UNIQUE,
     scope        TEXT NOT NULL,
     expires_at   INTEGER,
-    created_at   INTEGER NOT NULL,
-    last_used_at INTEGER
+    created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
 
@@ -84,7 +83,6 @@ CREATE TABLE IF NOT EXISTS messages (
     requested_by    TEXT REFERENCES users(id),
     origin          TEXT NOT NULL,
     reply_to        TEXT REFERENCES messages(id),
-    deleted_at      INTEGER,
     created_at      INTEGER NOT NULL,
     UNIQUE (conversation_id, seq)
 );
@@ -142,16 +140,6 @@ CREATE TABLE IF NOT EXISTS preference_grants (
     agent_id   TEXT NOT NULL REFERENCES users(id),
     granted_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, agent_id)
-);
-
-CREATE TABLE IF NOT EXISTS agent_proactive_policies (
-    conversation_id    TEXT NOT NULL REFERENCES conversations(id),
-    agent_id           TEXT NOT NULL REFERENCES users(id),
-    mode               TEXT NOT NULL,
-    rate_limit_per_hour INTEGER,
-    updated_by         TEXT NOT NULL REFERENCES users(id),
-    updated_at         INTEGER NOT NULL,
-    PRIMARY KEY (conversation_id, agent_id)
 );
 
 CREATE TABLE IF NOT EXISTS friendships (
@@ -326,7 +314,6 @@ mod tests {
         let names: Vec<String> = rows.into_iter().map(|r| r.0).collect();
 
         for expected in [
-            "agent_proactive_policies",
             "conversation_seq",
             "conversations",
             "files",

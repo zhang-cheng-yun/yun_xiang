@@ -274,26 +274,6 @@ impl ConversationStore for SqliteConversationStore {
         Ok(())
     }
 
-    async fn update_role(
-        &self,
-        conversation_id: &ConversationId,
-        user_id: &UserId,
-        role: MemberRole,
-    ) -> Result<()> {
-        sqlx::query("UPDATE memberships SET role = ? WHERE conversation_id = ? AND user_id = ?")
-            .bind(match role {
-                MemberRole::Owner => "owner",
-                MemberRole::Admin => "admin",
-                MemberRole::Member => "member",
-            })
-            .bind(conversation_id.as_str())
-            .bind(user_id.as_str())
-            .execute(&self.pool)
-            .await
-            .map_err(|e| storage_error("更新角色", e))?;
-        Ok(())
-    }
-
     async fn update_roles(
         &self,
         conversation_id: &ConversationId,
@@ -342,31 +322,6 @@ impl ConversationStore for SqliteConversationStore {
             .execute(&self.pool)
             .await
             .map_err(|e| storage_error("解散会话", e))?;
-        Ok(())
-    }
-
-    async fn update(&self, conversation: &Conversation) -> Result<()> {
-        sqlx::query(
-            "UPDATE conversations SET
-                title = ?, visibility = ?, history_visibility = ?,
-                rich_freeze_after_seconds = ?, dissolved_at = ?
-             WHERE id = ?",
-        )
-        .bind(&conversation.title)
-        .bind(match conversation.visibility {
-            Visibility::Private => "private",
-            Visibility::Public => "public",
-        })
-        .bind(match conversation.history_visibility {
-            HistoryVisibility::Open => "open",
-            HistoryVisibility::AfterJoin => "after_join",
-        })
-        .bind(conversation.rich_freeze_after_seconds as i64)
-        .bind(conversation.dissolved_at.map(|t| t.as_millis()))
-        .bind(conversation.id.as_str())
-        .execute(&self.pool)
-        .await
-        .map_err(|e| storage_error("更新会话", e))?;
         Ok(())
     }
 }
@@ -587,7 +542,7 @@ mod tests {
         ctx.store.create(&conv, &owner).await.unwrap();
 
         ctx.store
-            .update_role(&conv.id, &UserId::new("u1"), MemberRole::Admin)
+            .update_roles(&conv.id, &[(UserId::new("u1"), MemberRole::Admin)])
             .await
             .unwrap();
         let m = ctx

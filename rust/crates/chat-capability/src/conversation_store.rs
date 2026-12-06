@@ -66,16 +66,9 @@ pub trait ConversationStore: Send + Sync {
         at: Timestamp,
     ) -> Result<()>;
 
-    async fn update_role(
-        &self,
-        conversation_id: &ConversationId,
-        user_id: &UserId,
-        role: MemberRole,
-    ) -> Result<()>;
-
     /// 一次改多个成员的角色，要么全成要么全不成。
     ///
-    /// 转让群主是「原群主降级 + 新群主升级」两步。分两次调用的话，中间失败
+    /// 转让群主是「原群主降级 + 新群主升级」两步。分两次调用的話，中间失败
     /// 会留下「零个 owner」的群——之后谁也解散不了、谁也改不了角色。
     async fn update_roles(
         &self,
@@ -85,14 +78,11 @@ pub trait ConversationStore: Send + Sync {
 
     async fn dissolve(&self, conversation_id: &ConversationId, at: Timestamp) -> Result<()>;
 
-    /// 整条更新会话设置。
-    async fn update(&self, conversation: &Conversation) -> Result<()>;
-
     /// 只改群名。
     ///
-    /// 为什么不复用 [`ConversationStore::update`]：那个会把整行（含
-    /// `dissolved_at`）按调用者手上的快照写回去。改名的流程是「先读、再改
-    /// 名字、再写」，如果这中间另一个请求把群解散了，写回就会把
-    /// `dissolved_at` 覆盖成 NULL——已解散的群被复活。只写 title 没有这个问题。
+    /// 为什么不提供「整行更新」：那会把整行（含 `dissolved_at`）按调用者手上的
+    /// 快照写回去。改名的流程是「先读、再改名字、再写」，如果这中间另一个请求
+    /// 把群解散了，写回就会把 `dissolved_at` 覆盖成 NULL——已解散的群被复活。
+    /// 只写 title 没有这个问题。
     async fn update_title(&self, conversation_id: &ConversationId, title: &str) -> Result<()>;
 }

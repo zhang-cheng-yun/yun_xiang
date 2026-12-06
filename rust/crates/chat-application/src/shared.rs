@@ -158,14 +158,6 @@ mod tests {
         async fn mark_left(&self, _: &ConversationId, _: &UserId, _: Timestamp) -> Result<()> {
             Ok(())
         }
-        async fn update_role(
-            &self,
-            _: &ConversationId,
-            _: &UserId,
-            _: chat_domain::conversation::MemberRole,
-        ) -> Result<()> {
-            Ok(())
-        }
         async fn update_roles(
             &self,
             _: &ConversationId,
@@ -174,9 +166,6 @@ mod tests {
             Ok(())
         }
         async fn dissolve(&self, _: &ConversationId, _: Timestamp) -> Result<()> {
-            Ok(())
-        }
-        async fn update(&self, _: &Conversation) -> Result<()> {
             Ok(())
         }
         async fn update_title(&self, _: &ConversationId, _: &str) -> Result<()> {

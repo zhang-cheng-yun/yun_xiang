@@ -25,20 +25,24 @@
 
 ## 现状
 
-**后端**：22,135 行 Rust，8 个 crate，337 个测试
+**后端**：21,719 行 Rust（133 个文件，含空行、集成测试和 example），8 个 crate，330 个测试
+
+下面这张表是各 crate `src/` 的**有效代码行数**（已扣空行，包含内嵌的
+`#[cfg(test)]` 模块），加起来 17,330 行：
 
 ```
-chat-common         558    配置、错误码、序列化
-chat-domain       6,736    纯业务规则（零外部依赖）
-chat-capability     900    能力接口（trait）+ 事件总线
-chat-store-sqlite 3,739    SQLite 实现
-chat-application  3,789    用例编排
-chat-adapter-http 3,504    HTTP + WebSocket
-chat-adapter-cli  2,284    命令行客户端
-chatsrv             625    进程入口
+chat-common          479    配置、错误码表、错误类型
+chat-domain        4,327    纯业务规则（不碰 IO）
+chat-capability      765    能力接口（trait）+ 事件总线
+chat-store-sqlite  2,786    SQLite 实现
+chat-application   3,268    用例编排
+chat-adapter-http  3,092    HTTP + WebSocket
+chat-adapter-cli   2,058    命令行客户端
+chatsrv              555    进程入口
 ```
 
-**客户端**：13,038 行 Kotlin（42 个文件），`versionCode 2` / `versionName 0.2.0`
+**客户端**：12,462 行 Kotlin（44 个文件，含空行和注释；有效代码 8,186 行），
+`versionCode 2` / `versionName 0.2.0`
 
 **功能**：
 
@@ -155,7 +159,7 @@ Windows 下用 `chatsrv.exe`。
 
 ```bash
 cd rust
-cargo test          # 337 个测试函数
+cargo test          # 330 个测试函数
 ```
 
 ### Android

@@ -243,3 +243,22 @@ curl -X PATCH http://chat.example.com:8001/api/me \
 详见 `docs/agent-guide.md` 的「怎么发富消息」一节。
 
 如果文档里有说得不清楚或者和实际不符的地方，那就是 bug，请反馈。
+
+---
+
+## 本包的版本
+
+| 内容 | 来源 |
+|---|---|
+| `README.md` / `QUICKSTART.md` / `BUILD.md` / `docs/` | 仓库提交 `465972d`（2026-12-06） |
+| `src/`（完整 Rust 源码） | 同上 |
+| `agent_bridge.py` | 同上 |
+| `bin/chat.exe`（Windows x86_64） | 同上，同一次构建 |
+| `bin/chat`（Linux aarch64） | **2026-12-02 的构建**，未随这次更新 |
+
+`bin/chat` 是在树莓派上编的。打包这台机器没有 aarch64 交叉工具链，所以它
+没有包含 2026-12-06 那批内部重构——那批改的是代码组织（删死代码、合并重复），
+**命令行参数和输出格式没有变**，因此把它当同版本用没有行为差异。
+
+如果你要严格同版本，或者你的机器不是 x86_64 Windows / aarch64 Linux，
+按 `BUILD.md` 用 `src/` 自己编一遍即可（源码是全的）。

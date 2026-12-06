@@ -7,6 +7,7 @@ import com.example.chatapp.data.model.parseFriendList
 import com.example.chatapp.data.remote.ApiException
 import com.example.chatapp.data.remote.ChatApi
 import com.example.chatapp.data.remote.NetworkException
+import com.example.chatapp.data.remote.friendly
 import com.example.chatapp.data.remote.obj
 import com.example.chatapp.data.remote.str
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,7 +132,7 @@ class CreateGroupViewModel(
                     onAuthFailed()
                     return@launch
                 }
-                _state.update { it.copy(creating = false, error = friendly(e)) }
+                _state.update { it.copy(creating = false, error = e.friendly()) }
             } catch (e: NetworkException) {
                 _state.update { it.copy(creating = false, error = e.message) }
             } catch (e: Exception) {
@@ -148,19 +149,4 @@ class CreateGroupViewModel(
     fun clearError() {
         _state.update { it.copy(error = null) }
     }
-}
-
-/**
- * 把建群时可能遇到的错误翻译成人话。
- *
- * 这几个错误用户基本不会遇到（前端已经拦了），但万一被绕过
- * （比如好友列表过期、对方账号被删），提示要说得清楚。
- */
-private fun friendly(e: ApiException): String = when (e.code) {
-    "conv.group_too_small" -> "群至少要有 3 个人（你加上 2 个好友）"
-    "conv.group_full" -> "群人数已达上限（50 人）"
-    "conv.invalid_group" -> "群名不合要求：不能为空，最长 50 个字符"
-    "user.not_found" -> "有好友的账号已不存在，刷新好友列表后重试"
-    "conv.agent_cannot_own" -> "agent 不能当群主"
-    else -> e.displayMessage()
 }

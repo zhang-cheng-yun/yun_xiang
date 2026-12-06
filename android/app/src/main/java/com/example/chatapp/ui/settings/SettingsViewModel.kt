@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.chatapp.data.BaseUrl
 import com.example.chatapp.data.remote.ApiException
 import com.example.chatapp.data.remote.ChatApi
+import com.example.chatapp.data.remote.friendly
 import com.example.chatapp.data.remote.NetworkException
 import com.example.chatapp.data.remote.SocketStatus
 import com.example.chatapp.data.remote.arrayOf
@@ -223,13 +224,7 @@ class SettingsViewModel(
                 _state.update { it.copy(granting = false, notice = "已授权") }
                 load()
             } catch (e: ApiException) {
-                val message = when (e.code) {
-                    "pref.grant_target_not_agent" -> "只能授权给 agent，不能授权给人的账号"
-                    "user.not_found" -> "找不到这个用户"
-                    "user.handle_needs_at" -> "用户名要以 @ 开头"
-                    else -> e.displayMessage()
-                }
-                _state.update { it.copy(granting = false, error = message) }
+                _state.update { it.copy(granting = false, error = e.friendly()) }
             } catch (e: Exception) {
                 _state.update { it.copy(granting = false, error = e.message ?: "授权失败") }
             }

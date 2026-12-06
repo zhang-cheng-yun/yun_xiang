@@ -8,6 +8,7 @@ import com.example.chatapp.data.model.parseUser
 import com.example.chatapp.data.remote.ApiException
 import com.example.chatapp.data.remote.ChatApi
 import com.example.chatapp.data.remote.NetworkException
+import com.example.chatapp.data.remote.friendly
 import com.example.chatapp.data.remote.arrayOf
 import com.example.chatapp.data.remote.long
 import com.example.chatapp.data.remote.obj
@@ -277,7 +278,7 @@ class GroupDetailViewModel(
                     onAuthFailed()
                     return@launch
                 }
-                _state.update { it.copy(busy = false, actionError = friendlyAction(e)) }
+                _state.update { it.copy(busy = false, actionError = e.friendly()) }
             } catch (e: NetworkException) {
                 _state.update { it.copy(busy = false, actionError = e.message) }
             } catch (e: Exception) {
@@ -289,20 +290,4 @@ class GroupDetailViewModel(
     fun clearActionError() {
         _state.update { it.copy(actionError = null) }
     }
-}
-
-/**
- * 把管理操作的错误码翻译成人话。
- */
-private fun friendlyAction(e: ApiException): String = when (e.code) {
-    "conv.cannot_rename" -> "只有群主和管理员能改群名"
-    "conv.cannot_kick" -> "你不能移出这个人（可能是群主，或者你的权限不够）"
-    "conv.not_owner" -> "只有群主能做这个操作"
-    "conv.not_admin" -> "需要管理员权限"
-    "conv.owner_must_transfer" -> "群主退群前必须先把群主转给别人"
-    "conv.group_full" -> "群人数已达上限（50 人）"
-    "conv.agent_not_yours" -> "这个 agent 不是你的，只有它的创建者能邀请它"
-    "conv.cannot_dissolve" -> "只有群主能解散"
-    "conv.dissolved" -> "这个群已经被解散了"
-    else -> e.displayMessage()
 }

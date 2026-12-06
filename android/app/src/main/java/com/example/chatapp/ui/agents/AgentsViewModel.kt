@@ -7,6 +7,7 @@ import com.example.chatapp.data.model.toUser
 import com.example.chatapp.data.remote.ApiException
 import com.example.chatapp.data.remote.ChatApi
 import com.example.chatapp.data.remote.NetworkException
+import com.example.chatapp.data.remote.friendly
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -289,30 +290,5 @@ class AgentsViewModel(
     fun clearDeleteError() {
         _state.update { it.copy(deleteError = null) }
     }
-}
-
-/**
- * 把 `ApiException` 翻译成给用户看的话。
- *
- * ## 为什么不直接显示 `e.message`
- *
- * 服务端的 message 是给开发者看的（比如「用户名已被占用」还行，
- * 但有些是「状态转换不允许」这种）。这里针对几个常见的 code
- * 换成更具体的提示，剩下的原样显示。
- *
- * ## 和 `ChatApi.translateNetworkError` 的分工
- *
- * 那个负责**网络层**错误（连不上、超时）。
- * 这个负责**业务层**错误（服务端返回了 4xx，能连上但操作被拒）。
- */
-private fun ApiException.friendly(): String = when (code) {
-    "auth.handle_taken" -> "这个用户名已经被占用了，换一个"
-    "agent.quota_exceeded" -> "你的 agent 数量已达上限。删除一个不用的再试"
-    "agent.not_owner" -> "你不是这个 agent 的创建者，不能操作它"
-    "agent.not_an_agent" -> "目标不是 agent 账号"
-    "auth.invalid_password" -> "重置密码不符合要求（8 位以上）"
-    "auth.invalid_handle" -> "用户名格式不对：3-32 个字符，只能用字母、数字、下划线、连字符"
-    "user.not_found" -> "找不到这个 agent（可能已被删除）"
-    else -> displayMessage()
 }
 

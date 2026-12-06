@@ -21,7 +21,7 @@ private val Context.serverDataStore: DataStore<Preferences> by preferencesDataSt
  *
  * ```
  * http://10.0.2.2:8001                         模拟器
- * http://192.168.1.12:8001                      局域网（同一 WiFi）
+ * http://192.168.1.x:8001                      局域网（同一 WiFi）
  * http://[2409:xxxx:...]:8001    直连 IPv6
  * http://chat.example.com:8001                 域名（推荐）
  * ```
@@ -91,10 +91,10 @@ class ServerConfigStore(private val context: Context) {
          *
          * ```
          * 10.0.2.2:8001                    → http://10.0.2.2:8001
-         * 192.168.1.12:8001/                → http://192.168.1.12:8001
+         * 192.168.1.x:8001/                → http://192.168.1.x:8001
          * https://chat.example.com/        → https://chat.example.com
-         * [2001:db8::1]:8001              → http://[2001:db8::1]:8001
-         * http://[2001:db8::1]:8001/      → http://[2001:db8::1]:8001
+         * [2001:db8::1]:8001               → http://[2001:db8::1]:8001
+         * http://[2001:db8::1]:8001/       → http://[2001:db8::1]:8001
          * ```
          *
          * 返回 null 表示这个地址不合法。

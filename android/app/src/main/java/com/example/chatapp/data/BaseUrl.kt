@@ -9,8 +9,8 @@ package com.example.chatapp.data
  *
  * ```
  * http://10.0.2.2:8001                          模拟器（宿主机回环）
- * http://192.168.1.12:8001                       局域网（同一 WiFi）
- * http://[2409:xxxx:...:88f2]:8001     直连公网 IPv6
+ * http://192.168.1.x:8001                       局域网（同一 WiFi）
+ * http://[2409:xxxx:...:xxxx]:8001     直连公网 IPv6
  * http://chat.example.com:8001                  域名（推荐，地址变了也不用改）
  * ```
  *

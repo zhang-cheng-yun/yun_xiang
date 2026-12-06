@@ -48,7 +48,7 @@ import com.example.chatapp.data.BaseUrl
  *
  * ```
  * 模拟器      http://10.0.2.2:8001
- * 局域网      http://192.168.1.12:8001
+ * 局域网      http://192.168.1.x:8001
  * 直连 IPv6   http://[2409:xxxx:...:xxxx]:8001
  * 域名        http://chat.example.com:8001
  * ```
@@ -59,8 +59,8 @@ import com.example.chatapp.data.BaseUrl
  * ## IPv6 地址要加方括号
  *
  * ```
- * ❌ http://2001:db8::1:8001      URL 里的冒号有歧义，解析失败
- * ✅ http://[2001:db8::1]:8001    方括号告诉解析器「里面是地址」
+ * ❌ http://2409:xxxx::1:8001      URL 里的冒号有歧义，解析失败
+ * ✅ http://[2001:db8::1]:8001              方括号告诉解析器「里面是地址」
  * ▶ 用域名就没有这个问题（chat.example.com 里没有冒号）
  * ```
  *

@@ -440,7 +440,7 @@ private fun ChatRoute(
         chatVm.onTyping = typingSender
     }
 
-    // 每次「进入这个群」都重新拉一次历史。
+    // 每次「进入这个群」都重新订阅实时事件 + 拉一次历史。
     //
     // 为什么不在 ChatViewModel.init 里做：`viewModel(key = "chat-{id}")` 会
     // 缓存实例。退出群聊时界面移除了，但 ViewModel 还活着；重进时拿到的是
@@ -449,9 +449,10 @@ private fun ChatRoute(
     // 最典型的症状：在群里勾了几个富消息选项，退出群聊再进来，勾选全没了；
     // 但退出整个 App 再进又是对的（进程死了 ViewModel 也没了）。
     //
-    // LaunchedEffect 在每次进入组合时都会跑，正好符合「进群就刷新」的语义。
+    // 订阅也不能留在 init：否则离开会话后还在后台收消息、上报已读，
+    // 未读数就再也不会涨。onEnter 订阅，onLeave（下面的 DisposableEffect）退订。
     LaunchedEffect(chatVm) {
-        chatVm.loadHistory()
+        chatVm.onEnter()
     }
 
     DisposableEffect(chatVm) {

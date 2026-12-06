@@ -104,12 +104,15 @@ class ChatViewModel(
     private val title: String,
     private val me: User,
     private val api: ChatApi,
-    events: SharedFlow<JsonObject>,
+    private val events: SharedFlow<JsonObject>,
     private val onAuthFailed: () -> Unit,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState(title = title))
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    /** 实时事件的订阅。只在界面可见期间活着，见 [onEnter] / [onLeave]。 */
+    private var eventsJob: Job? = null
 
     /** 已经上报过的已读位置，避免重复发请求。 */
     private var lastReportedRead = 0L
@@ -132,8 +135,11 @@ class ChatViewModel(
         //   退出群聊 → 重进 → 看到的是上次的旧数据（包括旧的富消息勾选状态）
         //   退出应用 → 重进 → 正常（进程死了 ViewModel 也没了）
         //
-        // 所以改成由界面在「进入时」显式调用，见 [ChatRoute] 里的 LaunchedEffect。
-        observeEvents(events)
+        // 所以改成由界面在「进入时」显式调用，见 [onEnter]。
+        //
+        // 注意这里**也不订阅实时事件**：ViewModel 被缓存，订阅留在 init 里
+        // 会让离开界面后它还在收消息并上报已读，把未读数吃掉。订阅同样跟着
+        // 界面走，见 [onEnter] / [onLeave]。
     }
 
     /**
@@ -168,35 +174,57 @@ class ChatViewModel(
         }
     }
 
-    private fun observeEvents(events: SharedFlow<JsonObject>) {
-        viewModelScope.launch {
-            events.collect { event ->
-                when (event.str("type")) {
-                    "message.created" -> {
-                        val message = event.obj("message")?.toMessage() ?: return@collect
-                        if (message.conversationId != conversationId) return@collect
-                        onIncomingMessage(message)
-                    }
+    /**
+     * 进入会话时调：开始收实时事件，并拉一次历史。
+     *
+     * ## 为什么订阅放在这里而不是 init
+     *
+     * `ChatRoute` 用 `viewModel(key = ...)` 创建本类，实例存在 Activity 的
+     * ViewModelStore 里，**退出界面不会销毁它**。如果订阅留在 init，离开会话
+     * 之后它还在后台收 `message.created`，并且每收到一条就 `reportReadIfNeeded`
+     * → 服务端认为用户已经读过 → **只要点进过一次的会话，未读数就再也不会涨**。
+     * 顺带每个进过的会话都留一份常驻订阅和 50 条消息，内存只增不减。
+     *
+     * 所以订阅跟着界面走：[onEnter] 开始，[onLeave] 停。
+     */
+    fun onEnter() {
+        ensureObserving()
+        loadHistory()
+    }
 
-                    "typing" -> {
-                        val userId = event.str("user_id") ?: return@collect
-                        if (userId == me.id) return@collect
-                        showTyping()
-                    }
+    /** 开始订阅。重复调用无副作用。 */
+    private fun ensureObserving() {
+        if (eventsJob?.isActive == true) return
+        eventsJob = viewModelScope.launch {
+            events.collect { event -> handleEvent(event) }
+        }
+    }
 
-                    // 群名被改了（可能是我改的，也可能是别人改的）。
-                    // 只处理当前会话的——bridge 会推所有会话的事件。
-                    "conversation.renamed" -> {
-                        val cid = event.str("conversation_id")
-                        val newTitle = event.str("title")
-                        if (cid == conversationId && newTitle != null) {
-                            _state.update { it.copy(title = newTitle) }
-                        }
-                    }
+    private fun handleEvent(event: JsonObject) {
+        when (event.str("type")) {
+            "message.created" -> {
+                val message = event.obj("message")?.toMessage() ?: return
+                if (message.conversationId != conversationId) return
+                onIncomingMessage(message)
+            }
 
-                    else -> Unit
+            "typing" -> {
+                val userId = event.str("user_id") ?: return
+                if (userId == me.id) return
+                showTyping()
+            }
+
+            // 群名被改了（可能是我改的，也可能是别人改的）。
+            // 只处理当前会话的——bridge 会推所有会话的事件。
+            "conversation.renamed" -> {
+                val cid = event.str("conversation_id")
+                val newTitle = event.str("title")
+                if (cid == conversationId && newTitle != null) {
+                    _state.update { it.copy(title = newTitle) }
                 }
             }
+
+            else -> Unit
         }
     }
 
@@ -570,9 +598,17 @@ class ChatViewModel(
         }
     }
 
-    /** 界面离开时调，让「正在输入」提示不要残留。 */
+    /**
+     * 界面离开时调。
+     *
+     * 除了清「正在输入」提示，还要**停掉实时订阅**——不停的话它会在后台
+     * 继续收消息并上报已读，把未读数吃掉（见 [onEnter]）。ViewModel 本身
+     * 仍然被缓存，所以下次进来 [onEnter] 会重新订阅。
+     */
     fun onLeave() {
         typingClearJob?.cancel()
+        eventsJob?.cancel()
+        eventsJob = null
     }
 
     /**

@@ -903,10 +903,19 @@ curl -H "Authorization: Bearer $TOKEN" \
 ```
 
 ```json
-{ "state": { "values": { "t1": true, "t2": false } } }
+{
+  "message_id": "01M8K...",
+  "scope_key": "01M7USER...",   // per_user 时是你的 user_id；shared 时是 "shared"
+  "data": { "values": { "t1": true, "t2": false } },
+  "updated_at": 1795323406546
+}
 ```
 
-没操作过时 `state` 是 `null`。`per_user` 的消息返回你自己那份，
+注意字段名是 **`data`**（不是 `state`）——和消息列表里每条消息的 `state`
+字段不是同一个东西：消息里的 `state` 是「我在这条消息上的状态」的快照，
+这个接口返回的是状态记录本体。
+
+没操作过时 `data` 是 `{"values": {}}`。`per_user` 的消息返回你自己那份，
 `shared` 的返回共享那份。
 
 **什么时候需要主动读**：你重启了、或者本地状态丢了，可以靠这个恢复。

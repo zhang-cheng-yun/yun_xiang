@@ -64,10 +64,14 @@
 
 | ID | 问题 | 状态 |
 |---|---|---|
-| D1-D5 | CLI 命令与参数错误（login/msg send/watch/agents/--members） | 待修 |
-| D6-D10 | 事件与数据模型字段（user_id / kind / rich / data / image_inline / invalid_handle / X-Admin-Token） | 待修 |
-| D11-D12 | chat-store-memory 不存在（README + layers.md + Cargo.toml 悬空依赖） | 待修 |
-| D13 | README 的 Android 工程路径 | 待修 |
-| D14 | 打包脚本位置 | 待修 |
-| D15-D17 | 数字过期（行数/测试数/Kotlin 行数/roadmap/health 版本） | 待修 |
-| D18-D23 | 缺删除接口、dissolved 字段、renamed 事件、10 个端点、错误码表、部署变量 | 待修 |
+| D1-D5 | CLI 命令与参数错误（login/msg send/watch/agents/--members） | 已修（d4eab21、bf5ecc4、919f072） |
+| D6-D10 | 事件与数据模型字段（user_id / kind / rich / data / image_inline / invalid_handle / X-Admin-Token） | 已修（d4eab21、5a8bb8b、890a8f7、c2eb477） |
+| D11-D12 | chat-store-memory 不存在（README + layers.md + Cargo.toml 悬空依赖） | 已修（919f072） |
+| D13 | README 的 Android 工程路径 | 已修（919f072） |
+| D14 | 打包脚本位置 | 已修（919f072） |
+| D15-D17 | 数字过期（行数/测试数/Kotlin 行数/roadmap/health 版本） | 已修（919f072、e071758） |
+| D18-D23 | 缺删除接口、dissolved 字段、renamed 事件、10 个端点、错误码表、部署变量 | 已修（5a8bb8b、d4eab21、bf5ecc4、e071758） |
+
+**核对方式**：`docs/api.md` 与 `routes/*.rs` 里的 35 条路由逐条比对（参数名
+归一化后），全部覆盖；错误码表与 `codes.rs` 对齐；README 的行数/测试数由
+`stats` 脚本重新统计生成，不再手写。

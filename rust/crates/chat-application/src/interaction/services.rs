@@ -46,6 +46,15 @@ fn action_lock(key: &str) -> &'static tokio::sync::Mutex<()> {
     &ACTION_LOCKS[(hasher.finish() as usize) % ACTION_LOCKS.len()]
 }
 
+/// 一次动作的 payload 序列化之后最多多大。
+///
+/// payload 是客户端（或 AI）随便传的 JSON：表单提交可能带很多字段。没有上限
+/// 的话，它可以和 HTTP body 上限一样大（51 MB），而且会被**整份**写进
+/// `message_states.state_json`——一个人反复提交几次就能把 SD 卡写满。
+///
+/// 64 KB 对真实表单来说绰绰有余（几十个字段的文本）。
+const MAX_ACTION_PAYLOAD_BYTES: usize = 64 * 1024;
+
 pub struct DispatchAction {
     convs: Arc<dyn ConversationStore>,
     msgs: Arc<dyn MessageStore>,
@@ -87,6 +96,21 @@ impl DispatchAction {
                 rich::INVALID_ACTION,
                 "这条消息不是富消息",
             ));
+        }
+
+        // payload 会被整份写进 message_states，先量一下大小再往下走。
+        let payload_size = serde_json::to_string(&action.payload)
+            .map(|s| s.len())
+            .unwrap_or(0);
+        if payload_size > MAX_ACTION_PAYLOAD_BYTES {
+            return Err(AppError::validation(
+                rich::INVALID_ACTION,
+                format!(
+                    "动作参数太大（{} 字节，上限 {}）",
+                    payload_size, MAX_ACTION_PAYLOAD_BYTES
+                ),
+            )
+            .with_details("max_bytes", MAX_ACTION_PAYLOAD_BYTES));
         }
 
         let conversation =

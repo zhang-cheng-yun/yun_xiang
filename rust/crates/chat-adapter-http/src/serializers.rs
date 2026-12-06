@@ -7,10 +7,10 @@
 
 use chat_capability::read_store::ReadPosition;
 use chat_capability::StoredFile;
-use chat_domain::conversation::{Conversation, MemberRole, Membership};
-use chat_domain::friendship::{FriendRequest, RequestStatus};
+use chat_domain::conversation::{Conversation, Membership};
+use chat_domain::friendship::FriendRequest;
 use chat_domain::identity::User;
-use chat_domain::messaging::{Message, MessageKind, StateScope};
+use chat_domain::messaging::{Message, MessageKind};
 use chat_domain::shared::RichContent;
 use serde_json::{json, Value};
 
@@ -32,11 +32,7 @@ pub fn membership_to_json(membership: &Membership) -> Value {
     json!({
         "conversation_id": membership.conversation_id.as_str(),
         "user_id": membership.user_id.as_str(),
-        "role": match membership.role {
-            MemberRole::Owner => "owner",
-            MemberRole::Admin => "admin",
-            MemberRole::Member => "member",
-        },
+        "role": membership.role.as_str(),
         "joined_at": membership.joined_at.as_millis(),
         "left_at": membership.left_at.map(|t| t.as_millis()),
     })
@@ -45,21 +41,12 @@ pub fn membership_to_json(membership: &Membership) -> Value {
 pub fn conversation_to_json(conversation: &Conversation) -> Value {
     json!({
         "id": conversation.id.as_str(),
-        "kind": match conversation.kind {
-            chat_domain::conversation::ConversationKind::Direct => "direct",
-            chat_domain::conversation::ConversationKind::Group => "group",
-        },
+        "kind": conversation.kind.as_str(),
         "title": conversation.title,
         "created_by": conversation.created_by.as_str(),
         "direct_key": conversation.direct_key,
-        "visibility": match conversation.visibility {
-            chat_domain::conversation::Visibility::Private => "private",
-            chat_domain::conversation::Visibility::Public => "public",
-        },
-        "history_visibility": match conversation.history_visibility {
-            chat_domain::conversation::HistoryVisibility::Open => "open",
-            chat_domain::conversation::HistoryVisibility::AfterJoin => "after_join",
-        },
+        "visibility": conversation.visibility.as_str(),
+        "history_visibility": conversation.history_visibility.as_str(),
         "rich_freeze_after_seconds": conversation.rich_freeze_after_seconds,
         "dissolved_at": conversation.dissolved_at.map(|t| t.as_millis()),
         "created_at": conversation.created_at.as_millis(),
@@ -105,11 +92,7 @@ pub fn message_to_json(
         "conversation_id": message.conversation_id.as_str(),
         "seq": message.seq,
         "sender_id": message.sender_id.as_str(),
-        "kind": match message.kind {
-            MessageKind::Text => "text",
-            MessageKind::Rich => "rich",
-            MessageKind::Image => "image",
-        },
+        "kind": message.kind.as_str(),
         "text": message_text(message),
         "body": message.body,
         "segments": message.segments.iter().map(|s| json!({
@@ -117,10 +100,7 @@ pub fn message_to_json(
             "delay_ms": s.delay_ms,
         })).collect::<Vec<_>>(),
         "rich": message.rich.as_ref().map(rich_to_json),
-        "state_scope": match message.state_scope {
-            StateScope::Shared => "shared",
-            StateScope::PerUser => "per_user",
-        },
+        "state_scope": message.state_scope.as_str(),
         "requested_by": message.requested_by.as_ref().map(|id| id.as_str()),
         "file_id": message.file_id,
         "image_url": message.file_id.as_ref().map(|id| format!("/files/{id}")),
@@ -147,12 +127,7 @@ pub fn friend_request_to_json(request: &FriendRequest) -> Value {
         "from_user_id": request.from_user_id.as_str(),
         "to_user_id": request.to_user_id.as_str(),
         "message": request.message,
-        "status": match request.status {
-            RequestStatus::Pending => "pending",
-            RequestStatus::Accepted => "accepted",
-            RequestStatus::Rejected => "rejected",
-            RequestStatus::Withdrawn => "withdrawn",
-        },
+        "status": request.status.as_str(),
         "created_at": request.created_at.as_millis(),
         "updated_at": request.updated_at.as_millis(),
     })
@@ -173,7 +148,7 @@ pub fn stored_file_to_json(file: &StoredFile) -> Value {
 mod tests {
     use super::*;
     use chat_domain::identity::{OwnerType, UserKind};
-    use chat_domain::messaging::MessageSegment;
+    use chat_domain::messaging::{MessageSegment, StateScope};
     use chat_domain::shared::{ConversationId, MessageId, Timestamp, UserId};
 
     fn user() -> User {

@@ -116,21 +116,12 @@ impl ConversationStore for SqliteConversationStore {
              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(conversation.id.as_str())
-        .bind(match conversation.kind {
-            ConversationKind::Direct => "direct",
-            ConversationKind::Group => "group",
-        })
+        .bind(conversation.kind.as_str())
         .bind(&conversation.title)
         .bind(conversation.created_by.as_str())
         .bind(&conversation.direct_key)
-        .bind(match conversation.visibility {
-            Visibility::Private => "private",
-            Visibility::Public => "public",
-        })
-        .bind(match conversation.history_visibility {
-            HistoryVisibility::Open => "open",
-            HistoryVisibility::AfterJoin => "after_join",
-        })
+        .bind(conversation.visibility.as_str())
+        .bind(conversation.history_visibility.as_str())
         .bind(conversation.rich_freeze_after_seconds as i64)
         .bind(conversation.dissolved_at.map(|t| t.as_millis()))
         .bind(conversation.created_at.as_millis())
@@ -144,11 +135,7 @@ impl ConversationStore for SqliteConversationStore {
         )
         .bind(owner.conversation_id.as_str())
         .bind(owner.user_id.as_str())
-        .bind(match owner.role {
-            MemberRole::Owner => "owner",
-            MemberRole::Admin => "admin",
-            MemberRole::Member => "member",
-        })
+        .bind(owner.role.as_str())
         .bind(owner.joined_at.as_millis())
         .bind(owner.left_at.map(|t| t.as_millis()))
         .execute(&mut *tx)
@@ -162,11 +149,7 @@ impl ConversationStore for SqliteConversationStore {
             )
             .bind(member.conversation_id.as_str())
             .bind(member.user_id.as_str())
-            .bind(match member.role {
-                MemberRole::Owner => "owner",
-                MemberRole::Admin => "admin",
-                MemberRole::Member => "member",
-            })
+            .bind(member.role.as_str())
             .bind(member.joined_at.as_millis())
             .bind(member.left_at.map(|t| t.as_millis()))
             .execute(&mut *tx)
@@ -246,11 +229,7 @@ impl ConversationStore for SqliteConversationStore {
         )
         .bind(membership.conversation_id.as_str())
         .bind(membership.user_id.as_str())
-        .bind(match membership.role {
-            MemberRole::Owner => "owner",
-            MemberRole::Admin => "admin",
-            MemberRole::Member => "member",
-        })
+        .bind(membership.role.as_str())
         .bind(membership.joined_at.as_millis())
         .execute(&self.pool)
         .await
@@ -287,11 +266,7 @@ impl ConversationStore for SqliteConversationStore {
 
         for (user_id, role) in updates {
             sqlx::query("UPDATE memberships SET role = ? WHERE conversation_id = ? AND user_id = ?")
-                .bind(match role {
-                    MemberRole::Owner => "owner",
-                    MemberRole::Admin => "admin",
-                    MemberRole::Member => "member",
-                })
+                .bind(role.as_str())
                 .bind(conversation_id.as_str())
                 .bind(user_id.as_str())
                 .execute(&mut *tx)

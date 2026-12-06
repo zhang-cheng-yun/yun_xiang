@@ -145,20 +145,13 @@ async fn insert_message_in_tx(
     .bind(message.conversation_id.as_str())
     .bind(message.seq)
     .bind(message.sender_id.as_str())
-    .bind(match message.kind {
-        MessageKind::Text => "text",
-        MessageKind::Rich => "rich",
-        MessageKind::Image => "image",
-    })
+    .bind(message.kind.as_str())
     .bind(&message.body)
     .bind(&segments_json)
     .bind(&rich_html)
     .bind(&rich_css)
     .bind(&actions_json)
-    .bind(match message.state_scope {
-        StateScope::Shared => "shared",
-        StateScope::PerUser => "per_user",
-    })
+    .bind(message.state_scope.as_str())
     .bind(message.requested_by.as_ref().map(|id| id.as_str()))
     .bind(&message.origin)
     .bind(message.reply_to.as_ref().map(|id| id.as_str()))

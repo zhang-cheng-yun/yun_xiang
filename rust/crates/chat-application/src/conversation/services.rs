@@ -790,12 +790,7 @@ impl SetRole {
             conversation_id: conversation_id.clone(),
             member_ids: active_member_ids(self.convs.as_ref(), conversation_id).await?,
             user_id: target_id.clone(),
-            role: match role {
-                MemberRole::Owner => "owner",
-                MemberRole::Admin => "admin",
-                MemberRole::Member => "member",
-            }
-            .to_string(),
+            role: role.as_str().to_string(),
         });
         Ok(())
     }

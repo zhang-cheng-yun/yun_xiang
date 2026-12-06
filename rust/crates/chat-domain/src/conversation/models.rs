@@ -11,6 +11,17 @@ pub enum ConversationKind {
     Group,
 }
 
+impl ConversationKind {
+    /// 对外/入库用的字符串。和 `#[serde(rename_all = "snake_case")]` 保持一致，
+    /// 改一个必须改另一个。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Group => "group",
+        }
+    }
+}
+
 /// 三级角色。
 ///
 /// - `Owner`：群主。能解散群、能配置管理员级别的 agent、能转让群主。
@@ -58,6 +69,15 @@ pub enum HistoryVisibility {
     AfterJoin,
 }
 
+impl HistoryVisibility {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::AfterJoin => "after_join",
+        }
+    }
+}
+
 /// 会话的可见性。
 ///
 /// 第一阶段只有 `Private`。`Public` 的字段先留，以后加「发现页」时不用改表。
@@ -66,6 +86,15 @@ pub enum HistoryVisibility {
 pub enum Visibility {
     Private,
     Public,
+}
+
+impl Visibility {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Private => "private",
+            Self::Public => "public",
+        }
+    }
 }
 
 /// 富消息默认冻结时间：7 天。建群时可以覆盖。

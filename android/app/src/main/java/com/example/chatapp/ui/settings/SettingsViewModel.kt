@@ -9,6 +9,7 @@ import com.example.chatapp.data.remote.NetworkException
 import com.example.chatapp.data.remote.SocketStatus
 import com.example.chatapp.data.remote.arrayOf
 import com.example.chatapp.data.remote.objOf
+import com.example.chatapp.data.remote.runApi
 import com.example.chatapp.data.remote.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -165,16 +166,13 @@ class SettingsViewModel(
         _state.update { it.copy(saving = true, error = null, notice = null) }
 
         viewModelScope.launch {
-            try {
-                api.setPreference(key, parsed)
-                _state.update { it.copy(saving = false, notice = "已保存") }
-                load()
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
-                else _state.update { it.copy(saving = false, error = e.displayMessage()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(saving = false, error = e.message ?: "保存失败") }
-            }
+            runApi(
+                onError = { msg -> _state.update { it.copy(saving = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.setPreference(key, parsed) } ?: return@launch
+
+            _state.update { it.copy(saving = false, notice = "已保存") }
+            load()
         }
     }
 
@@ -182,16 +180,13 @@ class SettingsViewModel(
     fun deleteCurrent() {
         val key = _state.value.selectedKey
         viewModelScope.launch {
-            try {
-                api.deletePreference(key)
-                _state.update { it.copy(valueText = "{}", notice = "已删除 $key") }
-                load()
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
-                else _state.update { it.copy(error = e.displayMessage()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "删除失败") }
-            }
+            runApi(
+                onError = { msg -> _state.update { it.copy(error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.deletePreference(key) } ?: return@launch
+
+            _state.update { it.copy(valueText = "{}", notice = "已删除 $key") }
+            load()
         }
     }
 
@@ -243,16 +238,13 @@ class SettingsViewModel(
 
     fun revoke(agentId: String) {
         viewModelScope.launch {
-            try {
-                api.revokePreference(agentId)
-                _state.update { it.copy(notice = "已撤销授权") }
-                load()
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
-                else _state.update { it.copy(error = e.displayMessage()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "撤销失败") }
-            }
+            runApi(
+                onError = { msg -> _state.update { it.copy(error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.revokePreference(agentId) } ?: return@launch
+
+            _state.update { it.copy(notice = "已撤销授权") }
+            load()
         }
     }
 

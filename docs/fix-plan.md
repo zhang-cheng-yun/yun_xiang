@@ -36,10 +36,10 @@
 | P1-17 | 未读数不减隐藏线 | 已修（56301a7） |
 | P1-18 | 已退出成员仍能删记录/标已读 | 已修（56301a7） |
 | P1-19 | before_seq 与 after_seq 同传时忽略后者 | 已修（a584320） |
-| P1-20 | 富消息 payload 无大小上限 | 待修 |
-| P1-21 | rich/prepare 不鉴权 + 全局 51MB body | 待修 |
-| P1-22 | reset-token 未认证可枚举 + 爆破 | 待修 |
-| P1-23 | agent token 永不过期、scope 不校验、可无限繁殖 | 待修 |
+| P1-20 | 富消息 payload 无大小上限 | 已修（a54abd9） |
+| P1-21 | rich/prepare 不鉴权 + 全局 51MB body | 已修（398b03d） |
+| P1-22 | reset-token 未认证可枚举 + 爆破 | 已修（8581fe7） |
+| P1-23 | agent token 永不过期、scope 不校验、可无限繁殖 | 部分修复（e6df302）：scope 两个能力位生效、禁止 agent 派生；**agent token 不过期暂缓**——agent 没有登录能力，过期即永久失联，只能靠 owner 重置 |
 
 ## Android 体验
 

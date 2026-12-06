@@ -53,7 +53,11 @@ pub fn conversation_to_json(conversation: &Conversation) -> Value {
     })
 }
 
-fn rich_to_json(rich: &RichContent) -> Value {
+/// 富消息内容（html / css / actions）。
+///
+/// 消息体和 `POST /api/messages/rich/prepare` 的响应都用它，保证两处形状一致
+/// ——之前 prepare 手写了一份，少了 `extra` 字段。
+pub fn rich_to_json(rich: &RichContent) -> Value {
     json!({
         "html": rich.html,
         "css": rich.css,

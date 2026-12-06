@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use crate::auth::Authed;
 use crate::deps::AppDeps;
 use crate::errors::into_response;
-use crate::serializers::message_to_json;
+use crate::serializers::{message_to_json, rich_to_json};
 
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
@@ -235,15 +235,7 @@ async fn prepare_rich(
         .prepare_rich_message
         .execute(&rich.html, Some(&rich.css), Some(&actions))
     {
-        Ok(content) => Ok(Json(serde_json::json!({
-            "html": content.html,
-            "css": content.css,
-            "actions": content.actions.iter().map(|a| serde_json::json!({
-                "type": a.action_type.as_str(),
-                "selector": a.selector,
-                "id_attr": a.id_attr,
-            })).collect::<Vec<_>>(),
-        }))),
+        Ok(content) => Ok(Json(rich_to_json(&content))),
         Err(e) => Err(into_response(e)),
     }
 }

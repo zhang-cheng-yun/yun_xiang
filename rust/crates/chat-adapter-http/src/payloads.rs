@@ -6,7 +6,7 @@
 use chat_capability::Event;
 use serde_json::{json, Value};
 
-use crate::serializers::{message_to_json, user_to_json};
+use crate::serializers::{friend_request_to_json, message_to_json, user_to_json};
 
 /// 事件 → JSON。
 ///
@@ -146,18 +146,17 @@ pub fn event_to_payload(event: &Event, inline_image: Option<String>) -> Option<V
         // 好友事件
         Event::FriendRequestReceived {
             request, sender, ..
-        } => Some(json!({
-            "type": "friend.request_received",
-            "request": {
-                "id": request.id,
-                "from_user_id": request.from_user_id.as_str(),
-                "to_user_id": request.to_user_id.as_str(),
-                "message": request.message,
-                "status": request.status.as_str(),
-                "created_at": request.created_at.as_millis(),
-                "other": user_to_json(sender),
-            },
-        })),
+        } => {
+            // 复用 HTTP 侧那份序列化，别手抄字段——两边一旦分叉，客户端就要为
+            // 「同一个对象在两条通道里形状不同」写两套解析。
+            // 事件里额外带 `other`（对方），客户端不用再查一次。
+            let mut payload = json!({
+                "type": "friend.request_received",
+                "request": friend_request_to_json(request),
+            });
+            payload["request"]["other"] = user_to_json(sender);
+            Some(payload)
+        }
 
         Event::FriendRequestAccepted {
             request_id, friend, ..

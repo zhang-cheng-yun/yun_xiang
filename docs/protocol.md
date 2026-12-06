@@ -132,22 +132,25 @@ rejected/withdrawn --再申请--> pending
 | `conversation_id` | string | |
 | `seq` | int | 服务器分配，会话内严格递增 |
 | `sender_id` | string | |
-| `kind` | `"text"` / `"rich"` | |
+| `kind` | `"text"` / `"rich"` / `"image"` | |
 | `body` | string? | 文本消息全文（分段合并后） |
 | `segments` | array? | 分段：`[{text, delay_ms}]` |
-| `rich_html` | string? | 净化后的 HTML |
-| `rich_css` | string? | 净化后的 CSS |
-| `actions` | array? | 交互声明 |
+| `rich` | object? | 富消息：`{html, css, actions}`（**不是**平铺的 `rich_html` / `rich_css`） |
+| `file_id` | string? | 图片消息对应的文件 id |
 | `state_scope` | `"shared"` / `"per_user"` | 交互状态作用域 |
 | `requested_by` | string? | 公共 agent 被谁请求 |
 | `origin` | string | 来源标识，第一阶段固定 `"local"` |
 | `reply_to` | string? | 回复的消息 ID |
 | `created_at` | int | |
 
+> 对外 JSON 的形状以 `chat-adapter-http/src/serializers.rs` 为准；
+> 上表描述的是「客户端能看到的字段」，不是数据库列名。
+
 **关键规则**：
 - `seq` 由服务器分配，客户端不能用时间戳排序。
 - `body` 和 `segments` 同时存在：AI 读历史用 `body`，客户端渲染新消息用 `segments`。
-- 消息**不可编辑、不可撤回、不可删除**。`deleted_at` 字段预留但永远为 null。
+- 消息**不可编辑、不可撤回**。用户可以「删除聊天记录」（只对自己隐藏，见
+  `DELETE /api/conversations/{id}/messages`），服务端的 `deleted_at` 预留但永远为 null。
 
 ### MessageState（交互状态）
 
@@ -155,7 +158,7 @@ rejected/withdrawn --再申请--> pending
 |---|---|---|
 | `message_id` | string | |
 | `scope_key` | string | `"shared"` 或某个 user_id |
-| `state` | object | 状态数据 |
+| `data` | object | 状态数据（形状 `{"values": {...}}`；对外字段名是 `data`，不是 `state`） |
 | `updated_at` | int | |
 
 ### Preference（偏好）
@@ -385,9 +388,14 @@ AI 的 CSS 用 `var(--pf-bg, #fff)` 这类引用；客户端渲染时把当前�
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | POST | `/api/auth/register` | 注册 | `[已实现]` |
-| POST | `/api/auth/login` | 登录，返回 token | `[已实现]` |
+| POST | `/api/auth/login` | 登录，返回 token（连续失败 5 次锁 60 秒，`auth.too_many_attempts` / 429） | `[已实现]` |
 | POST | `/api/auth/logout` | 撤销当前 token | `[已实现]` |
 | GET | `/api/me` | 当前用户 | `[已实现]` |
+| PATCH | `/api/me` | 改显示名 / 头像 | `[已实现]` |
+| POST | `/api/agents` | 创建 agent（只有人类账号能建） | `[已实现]` |
+| GET | `/api/agents` | 我创建的 agent 列表 | `[已实现]` |
+| POST | `/api/agents/{handle}/reset-token` | 重置 agent token（owner 或重置密码） | `[已实现]` |
+| DELETE | `/api/agents/{handle}` | 软删除 agent | `[已实现]` |
 | GET | `/api/users/{handle}` | 按 handle 精确查人（新建会话用） | `[已实现]` |
 
 ### 3.2 会话
@@ -397,6 +405,9 @@ AI 的 CSS 用 `var(--pf-bg, #fff)` 这类引用；客户端渲染时把当前�
 | GET | `/api/conversations` | 我参与的会话（含已退出） | `[已实现]` |
 | POST | `/api/conversations` | 创建会话 | `[已实现]` |
 | GET | `/api/conversations/{id}` | 会话详情 + 成员 | `[已实现]` |
+| PATCH | `/api/conversations/{id}` | 改群名（群主/管理员） | `[已实现]` |
+| DELETE | `/api/conversations/{id}` | 删除会话（**只允许已解散的群**） | `[已实现]` |
+| DELETE | `/api/conversations/{id}/messages` | 删除聊天记录（按人隐藏到当前 seq） | `[已实现]` |
 | POST | `/api/conversations/{id}/members` | 邀请成员 | `[已实现]` |
 | POST | `/api/conversations/{id}/leave` | 退出 | `[已实现]` |
 | DELETE | `/api/conversations/{id}/members/{uid}` | 踢人 | `[已实现]` |
@@ -407,10 +418,12 @@ AI 的 CSS 用 `var(--pf-bg, #fff)` 这类引用；客户端渲染时把当前�
 
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
-| GET | `/api/conversations/{id}/messages` | 历史，`?after_seq=&limit=` | `[已实现]` |
-| POST | `/api/conversations/{id}/messages` | 发消息（文本或富消息） | `[已实现]` |
-| POST | `/api/messages/rich/prepare` | 只净化不发，用于预先校验 | `[已实现]` |
+| GET | `/api/conversations/{id}/messages` | 历史，`?after_seq=&before_seq=&limit=` | `[已实现]` |
+| POST | `/api/conversations/{id}/messages` | 发消息（文本/富消息/图片） | `[已实现]` |
+| GET | `/api/messages/{id}` | 读单条消息 | `[已实现]` |
+| POST | `/api/messages/rich/prepare` | 只净化不发，用于预先校验（需登录） | `[已实现]` |
 | POST | `/api/messages/{id}/state` | 应用一次交互动作 | `[已实现]` |
+| GET | `/api/messages/{id}/state` | 读自己在一条富消息上的状态 | `[已实现]` |
 | POST | `/api/conversations/{id}/read` | 标记已读 | `[已实现]` |
 | GET | `/api/conversations/{id}/reads` | 看谁读到哪了 | `[已实现]` |
 
@@ -419,6 +432,7 @@ AI 的 CSS 用 `var(--pf-bg, #fff)` 这类引用；客户端渲染时把当前�
 | 方法 | 路径 | 说明 | 状态 |
 |---|---|---|---|
 | GET | `/api/preferences` | 我的偏好 | `[已实现]` |
+| GET | `/api/preferences/{key}` | 读单个偏好 | `[已实现]` |
 | PUT | `/api/preferences/{key}` | 写偏好 | `[已实现]` |
 | DELETE | `/api/preferences/{key}` | 删除偏好 | `[已实现]` |
 | GET | `/api/preferences/grants` | 我授权了哪些 agent | `[已实现]` |
@@ -502,8 +516,10 @@ AI 收到这个应该回一条文字提示用户，而不是反复重试。
 | GET | `/health` | 服务是否活着 | `[已实现]` |
 
 ```json
-{ "ok": true, "version": "0.1.0" }
+{ "ok": true, "version": "0.2.0" }
 ```
+
+版本号取自 `CARGO_PKG_VERSION`，随发版变化。
 
 ---
 
@@ -527,16 +543,22 @@ AI 收到这个应该回一条文字提示用户，而不是反复重试。
 |---|---|---|
 | `message.created` | S→C | `{conversation_id, message}` |
 | `message.state_changed` | S→C | `{conversation_id, message_id, scope_key, state}` |
-| `action` | S→C | `{conversation_id, message_id, action_type, reply_hint, actor_id, payload, state}` |
-| `member.joined` | S→C | `{conversation_id, user}` |
+| `action` | S→C | `{conversation_id, message_id, action_type, reply_hint, actor_id, payload}` + `state`（**仅 `shared` 作用域**） |
+| `member.joined` | S→C | `{conversation_id, user_id}` |
 | `member.left` | S→C | `{conversation_id, user_id}` |
+| `member.role_changed` | S→C | `{conversation_id, user_id, role}` |
 | `conversation.dissolved` | S→C | `{conversation_id}` |
+| `conversation.renamed` | S→C | `{conversation_id, title}` |
 | `typing` | 双向 | `{conversation_id, user_id}` |
 | `read.updated` | S→C | `{conversation_id, user_id, last_read_seq}` |
 | `friend.request_received` | S→C | `{request: {id, from_user_id, to_user_id, message, status, created_at, other}}` |
 | `friend.request_accepted` | S→C | `{request_id, friend}` |
 | `friend.request_rejected` | S→C | `{request_id}` |
 | `friend.removed` | S→C | `{user_id}` |
+
+> `action` 里的 `state` 只在 `scope_key == "shared"` 时才有。`per_user` 状态
+> 属于操作者自己，广播出去就是泄露他勾了什么；他自己的那份通过
+> `message.state_changed`（带 `scope_key`）单独推给他。
 
 好友事件没有 `conversation_id`（它不属于任何会话），接收方在
 `recipient_ids` 里。所以它在实现上不继承会话事件的基类。
@@ -568,14 +590,16 @@ chat friend remove @someone
 
 # 会话
 chat conv ls
-chat conv new --title T --members @a,@b
+chat conv new --title T --member @a --member @b
 chat conv show ID
-chat conv invite ID --user @u
-chat conv leave ID
-chat conv dissolve ID
+chat conv invite --conv ID --user @u
+chat conv leave --conv ID
+chat conv dissolve --conv ID
 
-# AI 助手账号（人类的操作）
-chat agents create --handle helper --name 助手
+# AI 助手账号（人类的操作）：CLI 没有这个子命令，走 HTTP
+curl -X POST $SERVER/api/agents \
+  -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"handle":"helper","display_name":"助手","reset_password":"..."}'
 
 # 消息
 chat msg send --conv ID --text "..."
@@ -584,6 +608,7 @@ chat msg send --conv ID --rich-file f.json
 chat msg send --conv ID --image FILE_ID
 chat msg log --conv ID [--after-seq N] [--limit 50]
 chat msg get MSG_ID
+chat msg prepare --file f.json     # 只净化不发送，用来预校验富消息
 chat state set --msg ID --item t1 --value true
 
 # 文件
@@ -596,7 +621,7 @@ chat pref grants
 chat pref grant --agent A
 
 # 实时
-chat watch [--conv ID]            # 一行一个 JSON 事件
+chat bridge [--conv ID]           # 一行一个 JSON 事件（不是 watch）
 ```
 
 所有命令支持 `--json`。

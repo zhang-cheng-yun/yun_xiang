@@ -50,6 +50,10 @@ data class ChatUiState(
     val messages: List<ChatMessageView> = emptyList(),
     val loading: Boolean = true,
     val sending: Boolean = false,
+    /** 正在往上翻更早的页。 */
+    val loadingMore: Boolean = false,
+    /** 已经翻到最早一页，不用再请求了。 */
+    val noMoreHistory: Boolean = false,
     val error: String? = null,
     /** 输入框的内容。放这里而不是 Compose 局部状态，因为发送失败要保留它。 */
     val input: String = "",
@@ -267,17 +271,19 @@ class ChatViewModel(
                 )
                 val list = parseMessageList(response)
 
-                // 合并而不是覆盖。
+                // 以服务端返回的这一页为准，只保留本地还没确认的临时消息。
                 //
-                // loadHistory 每次进群都会跑（ChatRoute 里的 LaunchedEffect）。
-                // 直接覆盖的话，会把这些情况下的消息冲掉：
+                // 之前是「合并本地缓存 + 服务端这一页」，为的是不丢 WS 推送来
+                // 的消息。但 ViewModel 是被缓存的：用户先打开过会话、再去列表里
+                // 删掉聊天记录、对方发来新消息让会话回来、然后重新进来 —— 服务端
+                // 返回的只有新消息，合并却会把缓存里的旧消息全带回来，看起来
+                // 「删掉的聊天记录又出现了」。
                 //
-                //   进群 → 拉 50 条 → WS 推送 2 条（列表 52 条）
-                //   返回 → 再进群 → 重新拉 50 条 → 推送的 2 条没了
-                //
-                // 按 id 去重、按 seq 排序，新旧都能留住。
+                // 服务端返回的窗口本来就是最权威的可见范围：最新 50 条（隐藏线
+                // 之前的已经过滤掉）。更早的历史由 loadMore 往上翻。
                 _state.update { current ->
-                    val merged = (current.messages + list)
+                    val pending = current.messages.filter { it.id.startsWith("local-") }
+                    val merged = (list + pending)
                         .distinctBy { it.id }
                         .sortedBy { it.seq }
                     current.copy(loading = false, messages = merged, error = null)
@@ -581,10 +587,56 @@ class ChatViewModel(
         }
     }
 
-    /** 上滑加载更早的消息。A3 暂不实现，留接口。 */
+    /** 界面侧的错误（比如选图失败）也要能显示在同一个错误条上。 */
+    fun reportError(message: String) {
+        _state.update { it.copy(error = message) }
+    }
+
+    /**
+     * 上滑到底时加载更早的一页。
+     *
+     * 服务端的 `before_seq` 是「只取 seq 严格小于它的消息」，所以拿当前列表
+     * 里最小的 seq 当游标，正好接在前面。之前这个函数是空的，超过 50 条的
+     * 老会话永远看不到更早的记录——用户会以为聊天记录丢了。
+     */
     fun loadMore() {
-        // 现在的接口是 after_seq 增量拉，往前翻需要 before_seq。
-        // 服务端还没有这个参数，等 A6 之后再补。
+        if (_state.value.loading || _state.value.loadingMore) return
+        if (_state.value.noMoreHistory) return
+
+        val oldestSeq = _state.value.messages
+            .firstOrNull { !it.id.startsWith("local-") }
+            ?.seq ?: return
+        if (oldestSeq <= 1) {
+            _state.update { it.copy(noMoreHistory = true) }
+            return
+        }
+
+        _state.update { it.copy(loadingMore = true) }
+
+        viewModelScope.launch {
+            try {
+                val response = api.messages(
+                    conversationId,
+                    beforeSeq = oldestSeq,
+                    limit = HISTORY_LIMIT,
+                )
+                val list = parseMessageList(response)
+
+                _state.update { current ->
+                    val merged = (list + current.messages)
+                        .distinctBy { it.id }
+                        .sortedBy { it.seq }
+                    current.copy(
+                        loadingMore = false,
+                        // 这一页不满，说明到头了，别再请求
+                        noMoreHistory = list.size < HISTORY_LIMIT,
+                        messages = merged,
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(loadingMore = false) }
+            }
+        }
     }
 
     // ------------------------------------------------------------------

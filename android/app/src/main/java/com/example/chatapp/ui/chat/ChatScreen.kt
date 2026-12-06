@@ -205,6 +205,12 @@ fun ChatScreen(
         }
     }
 
+    // 滑到最上面时自动往前翻一页。loadMore 自己会挡重复请求和「到头了」。
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .collect { first -> if (first <= 1) vm.loadMore() }
+    }
+
     /**
      * 系统相册选择器。
      *
@@ -221,13 +227,34 @@ fun ChatScreen(
         if (uri == null) return@rememberLauncherForActivityResult
 
         scope.launch {
-            val bytes = withContext(Dispatchers.IO) {
+            // 先问大小再读进内存：服务端允许 50MB，但一整张原图读成 ByteArray
+            // 要占 1-2 倍内存，解码预览时更多。之前是直接 readBytes() 再用
+            // runCatching 吞掉异常，大图会静默失败——用户点完选择器什么都不
+            // 发生，也没有任何提示。
+            val maxBytes = 50L * 1024 * 1024
+            val size = withContext(Dispatchers.IO) {
                 runCatching {
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                }.getOrNull() ?: -1L
+            }
+            if (size > maxBytes) {
+                vm.reportError("图片太大（上限 50 MB）")
+                return@launch
+            }
+
+            val bytes = withContext(Dispatchers.IO) {
+                try {
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                }.getOrNull()
+                } catch (e: OutOfMemoryError) {
+                    // 尺寸未知（有些 provider 不报 length）时兜底
+                    null
+                } catch (e: Exception) {
+                    null
+                }
             }
 
             if (bytes == null || bytes.isEmpty()) {
+                vm.reportError("读取图片失败，可能是这张图太大")
                 return@launch
             }
 

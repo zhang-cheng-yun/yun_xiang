@@ -161,10 +161,20 @@ mod tests {
         ) -> Result<()> {
             Ok(())
         }
+        async fn update_roles(
+            &self,
+            _: &ConversationId,
+            _: &[(UserId, chat_domain::conversation::MemberRole)],
+        ) -> Result<()> {
+            Ok(())
+        }
         async fn dissolve(&self, _: &ConversationId, _: Timestamp) -> Result<()> {
             Ok(())
         }
         async fn update(&self, _: &Conversation) -> Result<()> {
+            Ok(())
+        }
+        async fn update_title(&self, _: &ConversationId, _: &str) -> Result<()> {
             Ok(())
         }
     }

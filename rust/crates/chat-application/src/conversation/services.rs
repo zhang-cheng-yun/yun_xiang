@@ -721,8 +721,13 @@ impl RenameConversation {
             return Ok(conversation);
         }
 
+        // 只写 title。
+        //
+        // 用整行 `update(&conversation)` 的话，会把这份**先读出来的快照**里的
+        // dissolved_at 一起写回去：如果在这两步之间另一个请求解散了群，
+        // 这次改名就把 dissolved_at 覆盖成 NULL，已解散的群被复活、又能发消息。
+        self.convs.update_title(conversation_id, clean).await?;
         conversation.title = Some(clean.to_string());
-        self.convs.update(&conversation).await?;
 
         self.events.publish(Event::ConversationRenamed {
             conversation_id: conversation_id.clone(),
@@ -736,12 +741,12 @@ impl RenameConversation {
 
 pub struct SetRole {
     convs: Arc<dyn ConversationStore>,
+    events: Arc<dyn EventBus>,
 }
 
-
 impl SetRole {
-    pub fn new(convs: Arc<dyn ConversationStore>) -> Self {
-        Self { convs }
+    pub fn new(convs: Arc<dyn ConversationStore>, events: Arc<dyn EventBus>) -> Self {
+        Self { convs, events }
     }
 
     pub async fn execute(
@@ -762,15 +767,29 @@ impl SetRole {
             return Err(AppError::forbidden(conv::NOT_OWNER, "只有群主能改角色"));
         }
 
+        // 转让群主是两步：原群主降为管理员 + 目标升为群主。必须在一个事务里，
+        // 否则中间失败会留下「零个 owner」的群——之后谁也解散不了、谁也改不了
+        // 角色，只能改库。
+        let mut updates = Vec::with_capacity(2);
         if role == MemberRole::Owner {
-            // 转让：原群主降为管理员，避免出现两个 owner。
-            self.convs
-                .update_role(conversation_id, actor_id, MemberRole::Admin)
-                .await?;
+            updates.push((actor_id.clone(), MemberRole::Admin));
         }
-        self.convs
-            .update_role(conversation_id, target_id, role)
-            .await?;
+        updates.push((target_id.clone(), role));
+        self.convs.update_roles(conversation_id, &updates).await?;
+
+        // 不广播的话：新群主不知道自己已经能解散群，旧群主的客户端还显示自己
+        // 是群主，双方都要等下次刷新才对齐。
+        self.events.publish(Event::MemberRoleChanged {
+            conversation_id: conversation_id.clone(),
+            member_ids: active_member_ids(self.convs.as_ref(), conversation_id).await?,
+            user_id: target_id.clone(),
+            role: match role {
+                MemberRole::Owner => "owner",
+                MemberRole::Admin => "admin",
+                MemberRole::Member => "member",
+            }
+            .to_string(),
+        });
         Ok(())
     }
 }

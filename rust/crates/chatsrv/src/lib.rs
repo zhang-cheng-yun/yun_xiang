@@ -192,7 +192,7 @@ pub async fn build(config: Config) -> Result<Container> {
             conversations.clone(),
             events.clone(),
         )),
-        set_role: Arc::new(SetRole::new(conversations.clone())),
+        set_role: Arc::new(SetRole::new(conversations.clone(), events.clone())),
 
         send_message: Arc::new(SendMessage::new(
             conversations.clone(),

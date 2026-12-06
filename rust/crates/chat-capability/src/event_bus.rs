@@ -75,6 +75,17 @@ pub enum Event {
         member_ids: Vec<UserId>,
         title: String,
     },
+    /// 成员角色变了（含转让群主）。
+    ///
+    /// 单独一个事件而不是复用 `member.joined`：角色决定「谁能解散群、谁能
+    /// 改群名」，客户端要立刻更新自己的按钮，不能等下次刷新。
+    MemberRoleChanged {
+        conversation_id: ConversationId,
+        member_ids: Vec<UserId>,
+        user_id: UserId,
+        /// `"owner"` / `"admin"` / `"member"`
+        role: String,
+    },
     TypingStarted {
         conversation_id: ConversationId,
         member_ids: Vec<UserId>,
@@ -124,6 +135,7 @@ impl Event {
             Self::MemberLeft { .. } => "member.left",
             Self::ConversationDissolved { .. } => "conversation.dissolved",
             Self::ConversationRenamed { .. } => "conversation.renamed",
+            Self::MemberRoleChanged { .. } => "member.role_changed",
             Self::TypingStarted { .. } => "typing",
             Self::ReadUpdated { .. } => "read.updated",
             Self::FriendRequestReceived { .. } => "friend.request_received",

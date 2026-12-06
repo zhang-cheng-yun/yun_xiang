@@ -109,6 +109,18 @@ pub fn event_to_payload(event: &Event, inline_image: Option<String>) -> Option<V
             "conversation_id": conversation_id.as_str(),
         })),
 
+        Event::MemberRoleChanged {
+            conversation_id,
+            user_id,
+            role,
+            ..
+        } => Some(json!({
+            "type": "member.role_changed",
+            "conversation_id": conversation_id.as_str(),
+            "user_id": user_id.as_str(),
+            "role": role,
+        })),
+
         Event::TypingStarted {
             conversation_id,
             user_id,
@@ -180,6 +192,7 @@ pub fn recipients(event: &Event) -> &[chat_domain::shared::UserId] {
         | Event::MemberLeft { member_ids, .. }
         | Event::ConversationDissolved { member_ids, .. }
         | Event::ConversationRenamed { member_ids, .. }
+        | Event::MemberRoleChanged { member_ids, .. }
         | Event::TypingStarted { member_ids, .. }
         | Event::ReadUpdated { member_ids, .. } => member_ids,
         Event::FriendRequestReceived { recipient_ids, .. }

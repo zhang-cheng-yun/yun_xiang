@@ -270,6 +270,47 @@ impl ConversationStore for SqliteConversationStore {
         Ok(())
     }
 
+    async fn update_roles(
+        &self,
+        conversation_id: &ConversationId,
+        updates: &[(UserId, MemberRole)],
+    ) -> Result<()> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| storage_error("开始角色事务", e))?;
+
+        for (user_id, role) in updates {
+            sqlx::query("UPDATE memberships SET role = ? WHERE conversation_id = ? AND user_id = ?")
+                .bind(match role {
+                    MemberRole::Owner => "owner",
+                    MemberRole::Admin => "admin",
+                    MemberRole::Member => "member",
+                })
+                .bind(conversation_id.as_str())
+                .bind(user_id.as_str())
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| storage_error("更新角色", e))?;
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| storage_error("提交角色事务", e))?;
+        Ok(())
+    }
+
+    async fn update_title(&self, conversation_id: &ConversationId, title: &str) -> Result<()> {
+        sqlx::query("UPDATE conversations SET title = ? WHERE id = ?")
+            .bind(title)
+            .bind(conversation_id.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(|e| storage_error("改群名", e))?;
+        Ok(())
+    }
+
     async fn dissolve(&self, conversation_id: &ConversationId, at: Timestamp) -> Result<()> {
         sqlx::query("UPDATE conversations SET dissolved_at = ? WHERE id = ?")
             .bind(at.as_millis())

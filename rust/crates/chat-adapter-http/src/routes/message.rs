@@ -3,7 +3,7 @@
 //! 支持三种消息：文本（含分段）、富消息、图片。富消息会先经过
 //! `PrepareRichMessage` 净化，再作为消息体入库。
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -22,10 +22,21 @@ use crate::serializers::message_to_json;
 
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 
+/// `rich/prepare` 单独收紧 body 上限。
+///
+/// 全局上限是「附件上限 + 1MB」（默认 51MB），对只做 HTML/CSS 净化的接口
+/// 来说太大了：`Json<T>` 会先把整个 body 读进内存，净化本身还要再跑一遍
+/// html5ever + CSS 词法分析。64KB HTML + 32KB CSS 加上 JSON 转义开销，
+/// 256KB 绰绰有余。
+const RICH_PREPARE_BODY_LIMIT: usize = 256 * 1024;
+
 pub fn router() -> Router<AppDeps> {
     Router::new()
         .route("/api/conversations/:id/messages", get(list).post(send))
-        .route("/api/messages/rich/prepare", post(prepare_rich))
+        .route(
+            "/api/messages/rich/prepare",
+            post(prepare_rich).layer(DefaultBodyLimit::max(RICH_PREPARE_BODY_LIMIT)),
+        )
         .route("/api/messages/:id", get(detail))
         .route("/api/messages/:id/state", get(get_state).post(dispatch))
 }
@@ -203,7 +214,20 @@ async fn send(
     }
 }
 
-async fn prepare_rich(State(deps): State<AppDeps>, Json(rich): Json<RichIn>) -> ApiResult {
+/// 预先净化富消息，不落库。
+///
+/// ## 为什么要鉴权
+///
+/// 这个接口不做任何写操作，看起来「无害」，但它跑的是全仓库最重的两条
+/// 净化链路（html5ever + CSS 词法分析）。不鉴权的话，任何人都能拿它当
+/// 免费的 CPU 消耗器；再叠加 body 上限，还能顺带打内存。
+///
+/// 鉴权之后至少要先有账号，配合登录限速，成本就上来了。
+async fn prepare_rich(
+    State(deps): State<AppDeps>,
+    _authed: Authed,
+    Json(rich): Json<RichIn>,
+) -> ApiResult {
     let actions = Value::Array(rich.actions.into_iter().map(Value::Object).collect());
     match deps
         .prepare_rich_message

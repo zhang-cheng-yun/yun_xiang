@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.Friend
 import com.example.chatapp.data.model.FriendRequest
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.ConfirmDialog
 import com.example.chatapp.ui.common.UserAvatar
 
 /**
@@ -231,21 +232,17 @@ fun FriendsScreen(vm: FriendsViewModel) {
 
     // 删除确认
     removing?.let { friend ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("删除好友") },
-            text = { Text("删除后你们不能再新建私聊（已有的私聊和消息还在）。确认删除 ${friend.user.displayName}？") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.removeFriend(friend.user.id)
-                        removing = null
-                    },
-                ) { Text("删除") }
+        ConfirmDialog(
+            title = "删除好友",
+            body = "删除后你们不能再新建私聊（已有的私聊和消息还在）。" +
+                "确认删除 ${friend.user.displayName}？",
+            confirmText = "删除",
+            danger = true,
+            onConfirm = {
+                vm.removeFriend(friend.user.id)
+                removing = null
             },
-            dismissButton = {
-                TextButton(onClick = { removing = null }) { Text("取消") }
-            },
+            onDismiss = { removing = null },
         )
     }
 }

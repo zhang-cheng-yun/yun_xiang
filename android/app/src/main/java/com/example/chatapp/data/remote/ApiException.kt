@@ -24,7 +24,7 @@ class ApiException(
 
     /** 是不是 token 相关的错误（失效/过期/缺失）。这类要跳回登录页。 */
     val isAuthError: Boolean
-        get() = code != null && code.startsWith("auth.token")
+        get() = isAuthFailureCode(code)
 
     /** 服务端给的补充提示。没有就是 null。 */
     val hint: String?
@@ -33,6 +33,22 @@ class ApiException(
     /** 给用户看的完整文案：有 hint 就拼在后面。 */
     fun displayMessage(): String = if (hint != null) "$message（$hint）" else message
 }
+
+/**
+ * 「登录态失效」判定。HTTP 和 WebSocket **共用这一份**。
+ *
+ * 之前两边各写各的：HTTP 只认 `auth.token*`，WebSocket 认 `auth.*`。
+ * 服务端只要新增一个 `auth.session_expired` 之类的码，就会出现
+ * 「HTTP 请求跳回登录页、WebSocket 掉线却不跳」这种只在某条通道复现的差异。
+ *
+ * 认的码只有三个令牌相关的（缺失/无效/过期），外加 `auth.agent_cannot_login`
+ * （拿 agent token 当人类账号用）。
+ *
+ * 不认 `auth.credentials_invalid`（密码错）——那是登录页自己的错误，
+ * 不该触发「已登录但掉线」的逻辑。
+ */
+internal fun isAuthFailureCode(code: String?): Boolean =
+    code != null && (code.startsWith("auth.token") || code == "auth.agent_cannot_login")
 
 /**
  * 网络层失败（连不上、超时、DNS 失败）。

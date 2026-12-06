@@ -202,7 +202,7 @@ class ChatSocket(
                     val code = payload["code"]?.jsonPrimitive?.content
                     Log.w(TAG, "服务端报错: $code")
                     online = false
-                    if (code != null && code.startsWith("auth.")) {
+                    if (isAuthFailureCode(code)) {
                         // 认证失败，重连也没用
                         closedByUser = true
                         onStatus(SocketStatus.AuthFailed)

@@ -385,7 +385,3 @@ fun parseFriendRequests(root: JsonObject): List<FriendRequest> =
             other = parseUser(item["other"]),
         )
     }
-
-/** 读 JSON 元素里的字符串内容，是 JSON null 时返回 null。 */
-private fun JsonElement.asStringOrNull(): String? =
-    if (this is JsonPrimitive) contentOrNull else null

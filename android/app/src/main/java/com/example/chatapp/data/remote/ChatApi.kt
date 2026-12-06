@@ -533,9 +533,6 @@ class ChatApi(private val http: HttpClient) {
     suspend fun uploadFile(bytes: ByteArray, contentType: String, filename: String): JsonObject =
         http.upload("/api/files", bytes, contentType, filename)
 
-    /** 把相对图片地址（`/files/xxx`）拼成完整 URL。 */
-    fun imageUrl(path: String): String = BaseUrl.absolute(path)
-
     /**
      * 读一条消息的交互状态。
      *

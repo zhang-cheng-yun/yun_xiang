@@ -25,7 +25,8 @@
 
 from pathlib import Path
 
-RUST = Path(r"/path/to/repo\rust")
+# rust/ 在 dist-kit/ 的同级；用脚本自身位置推导，不写死盘符
+RUST = Path(__file__).resolve().parent.parent / "rust"
 
 EXCLUDE_DIRS = {"target", "data", ".test-data", ".smoke-data", ".android-data", "__pycache__"}
 EXCLUDE_SUFFIX = (".db", ".db-wal", ".db-shm", ".log")

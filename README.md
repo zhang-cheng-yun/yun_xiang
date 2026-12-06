@@ -164,10 +164,10 @@ cargo test          # 330 个测试函数
 
 ### Android
 
-Android 工程**不在这个仓库里**，单独一份：`/path/to/ChatApp`。
+Android 工程**不在这个仓库里**，单独一份（目录你定）：`<你的 Android 工程目录>`。
 
 ```bash
-cd /path/to/ChatApp
+cd <你的 Android 工程目录>
 .\gradlew.bat assembleRelease
 ```
 
@@ -175,13 +175,13 @@ cd /path/to/ChatApp
 打包出来的 APK 会复制到本仓库的 `dist/`。
 
 **首次使用**：安装后在登录页填入服务器地址（例如
-`http://192.168.1.11:8001`），点「测试连接」确认能通，再登录或注册。
+`http://<你的服务器地址>:8001`），点「测试连接」确认能通，再登录或注册。
 
 ### 命令行
 
 ```bash
 # 登录：打印 token（不落盘，自己保存或塞进 CHAT_TOKEN 环境变量）
-chat login --handle @alice --password 你的密码 --server http://192.168.1.11:8001
+chat login --handle @alice --password 你的密码 --server http://<你的服务器地址>:8001
 
 # 看会话
 chat conv ls

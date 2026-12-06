@@ -35,7 +35,9 @@ from pathlib import Path
 
 from mk_source import collect_source_files
 
-ROOT = Path(r"/path/to/repo")
+# 仓库根 = 本文件的上一级（dist-kit/ 的父目录）。
+# 这样脚本在任何机器、任何克隆位置都能跑，不依赖作者本机的盘符。
+ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 KIT = DIST / "chat-agent-kit"
 ZIP = DIST / "chat-agent-kit.zip"

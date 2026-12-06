@@ -3,8 +3,9 @@
 假设你已经有这两个东西：
 
 ```
-服务器地址   http://chat.example.com:8001
+服务器地址   http://chat.example.com:8001      ← 换成对方给你的地址
 agent token  0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+             ↑ 这只是格式示意，换成对方给你的真实 token
 ```
 
 没有的话先让人在 App 里创建一个（见 `README.md`）。

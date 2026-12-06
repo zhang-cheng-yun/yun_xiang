@@ -2,6 +2,10 @@
 
 本文记录部署现状、HTTPS 的进展和**待做的方案**。
 
+> **本文用占位符代替真实地址和用户名**（`chat.example.com`、`192.168.1.x`、
+> `2409:xxxx::1`、`pi`）。实际部署时换成你自己的。这样写是因为这份文件
+> 会跟仓库一起公开。
+
 ---
 
 ## 当前部署
@@ -14,13 +18,13 @@
 | 数据 | `~/chat/data/chat.db`（SQLite） |
 | IPv4 | `192.168.1.10`（eth0）/ `192.168.1.11`（wlan0） |
 | IPv6 | `2409:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx` |
-| 域名 | `chat.example.com`（阿里云，AAAA → 树莓派） |
+| 域名 | `chat.example.com`（AAAA → 树莓派） |
 
 **访问方式**：
 
 ```
 http://chat.example.com:8001     ← 推荐（IPv6 域名）
-http://192.168.1.11:8001            ← 局域网
+http://192.168.1.11:8001         ← 局域网
 https://chat.example.com         ← 见下文，未完成
 ```
 
@@ -37,7 +41,6 @@ https://chat.example.com         ← 见下文，未完成
 | `CHAT_LOG_LEVEL` | `INFO` | `RUST_LOG` 优先级更高 |
 | `CHAT_WEB_DIR` | 自动探测 | 静态前端目录（当前 Web 客户端不维护） |
 | `CHAT_TOKEN_TTL_SECONDS` | `86400`（1 天） | 人类 token 有效期 |
-| `CHAT_AGENT_TOKEN_TTL_SECONDS` | `31536000`（365 天） | **当前未生效**：agent token 签发时传的是「永不过期」 |
 | `CHAT_ALLOW_OPEN_REGISTRATION` | `true` | 关闭后只有空库或管理员（`X-Admin-Token`）能注册 |
 | `CHAT_LIMIT_TEXT_BYTES` | 见代码 | 单条文本上限 |
 | `CHAT_LIMIT_RICH_HTML_BYTES` | 64 KB | 富消息 HTML 上限 |
@@ -46,7 +49,10 @@ https://chat.example.com         ← 见下文，未完成
 | `CHAT_LIMIT_SEGMENTS_MAX` | 见代码 | 分段条数上限 |
 | `CHAT_LIMIT_SEGMENT_CHARS_MAX` | 见代码 | 单段字符上限 |
 | `CHAT_LIMIT_AGENTS_PER_USER` | 见代码 | 每个用户能建多少 agent |
-| `CHAT_LIMIT_INLINE_IMAGE_BYTES` | — | **当前未生效**：`image_inline` 恒为 null |
+
+> 2026-12 删掉了两个「设了也不生效」的变量：`CHAT_AGENT_TOKEN_TTL_SECONDS`
+> （agent token 永远不过期）和 `CHAT_LIMIT_INLINE_IMAGE_BYTES`
+> （`image_inline` 恒为 null）。它们已经不在 `config.rs` 里，设了也没用。
 
 ### systemd 单元（示例）
 

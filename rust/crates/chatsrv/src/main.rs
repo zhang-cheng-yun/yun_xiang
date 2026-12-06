@@ -114,7 +114,7 @@ async fn serve_dual_stack(
 /// ```text
 /// ::           → [::]:8001
 /// 0.0.0.0      → 0.0.0.0:8001
-/// 2001:db8::1 → [2001:db8::1]:8001
+/// 2001:db8::1  → [2001:db8::1]:8001
 /// ```text
 ///
 /// 这和浏览器里输入 IPv6 网址的规则一样（`http://[::1]:8000/`）。
@@ -153,11 +153,9 @@ mod tests {
 
     #[test]
     fn ipv6_full() {
-        let addr = parse_listen_addr("2409:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx", 8001).unwrap();
-        assert_eq!(
-            addr.to_string(),
-            "[2409:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx]:8001"
-        );
+        // 用文档专用前缀 2001:db8::/32 里的地址，别把任何真实地址写进代码
+        let addr = parse_listen_addr("2001:db8:1:2:3:4:5:6", 8001).unwrap();
+        assert_eq!(addr.to_string(), "[2001:db8:1:2:3:4:5:6]:8001");
     }
 
     #[test]

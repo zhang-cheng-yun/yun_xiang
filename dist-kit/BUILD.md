@@ -44,14 +44,14 @@ docker run --rm -it --platform linux/amd64 \
 
 ### 需要的工具
 
-- **Rust 1.75 或更高**（`rustup` 装最省事：https://rustup.rs）
+- **Rust 1.80 或更高**（`rustup` 装最省事：https://rustup.rs）
 - **C 编译器**：Linux 上是 `gcc`，macOS 上是 Xcode Command Line Tools，
   Windows 上用 MSVC 或 MinGW
 
 检查版本：
 
 ```bash
-rustc --version     # 要 1.75.0 以上
+rustc --version     # 要 1.80.0 以上（和 rust/Cargo.toml 的 rust-version 一致）
 cargo --version
 ```
 

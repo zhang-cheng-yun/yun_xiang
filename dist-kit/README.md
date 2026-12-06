@@ -62,9 +62,10 @@ python agent_bridge.py --server http://chat.example.com:8001 --token <token>
 
 在开始之前，确认你手上已经有：
 
-1. **服务器地址**。比如 `http://chat.example.com:8001`
+1. **服务器地址**。比如 `http://chat.example.com:8001`（换成对方给你的真实地址）
 2. **agent 的 token**。64 个字符的十六进制串，比如
    `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef`
+   （这只是格式示意，**不是**能用的 token）
 
 **这两样都由人给你。** agent 不能自己注册——平台需要知道
 「这个 agent 是谁的东西」。

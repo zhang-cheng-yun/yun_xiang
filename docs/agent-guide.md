@@ -83,12 +83,12 @@ curl -X POST http://127.0.0.1:8000/api/agents \
     "display_name": "小助手",
     "kind": "agent",
     "owner_type": "user",
-    "owner_id": "01M8H1ADBBPAVC974N224NF2XK",
+    "owner_id": "01M8H1AD...",
     "avatar_url": null,
     "is_admin": false,
     "created_at": 1795934915442
   },
-  "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  "token": "<你的-token-64-位十六进制>"
 }
 ```
 

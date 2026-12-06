@@ -304,15 +304,18 @@ impl Database {
 
 /// 把底层错误包成 `AppError`。
 ///
-/// 存储层的细节（SQL 语句、表名）不该出现在给用户看的 `message` 里，
-/// 所以 `message` 写动作、`details` 里放原始错误供排查。
+/// ## 为什么不把原始错误放进 `details`
+///
+/// SQLite 的错误串里带表名和列名（`UNIQUE constraint failed:
+/// conversations.direct_key`、`no such column: ...`），那是**内部结构**。
+/// `error_body` 会把 `details` 原样回给客户端，所以它只能进日志。
 pub fn storage_error(action: &str, error: impl std::fmt::Display) -> AppError {
+    tracing::error!(action, %error, "存储层失败");
     AppError::new(
         ErrorKind::Conflict,
         "storage.failure",
         format!("{action}失败"),
     )
-    .with_details("cause", error.to_string())
 }
 
 /// 把「行不存在」和「其他错误」分开。

@@ -60,10 +60,12 @@ async fn upload(State(deps): State<AppDeps>, authed: Authed, request: Request) -
     // 写临时文件
     let tmp_dir = deps.config.data_dir.join("tmp");
     if let Err(e) = tokio::fs::create_dir_all(&tmp_dir).await {
+        // 原始错误只进日志：里面带本机路径，属于内部信息。
+        tracing::error!(error = %e, dir = %tmp_dir.display(), "创建上传临时目录失败");
         return Err(into_response(AppError::new(
             chat_common::errors::ErrorKind::Conflict,
             "storage.failure",
-            format!("创建临时目录失败：{e}"),
+            "创建临时目录失败",
         )));
     }
     let tmp_path: PathBuf = tmp_dir.join(format!("upload-{}.part", uuid::Uuid::new_v4()));

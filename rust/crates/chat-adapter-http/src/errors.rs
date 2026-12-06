@@ -46,6 +46,9 @@ const PREFIX_STATUS: &[(&str, u16)] = &[
     ("auth.agent_cannot_login", 401),
     // 429：登录失败次数超限
     ("auth.too_many_attempts", 429),
+    // 500：存储层内部错误。是服务端的问题，不是客户端参数问题——
+    // 之前落到兜底的 400，客户端会以为自己的请求写错了。
+    ("storage.", 500),
     // 409 冲突
     ("conv.dissolved", 409),
     ("conv.already_member", 409),

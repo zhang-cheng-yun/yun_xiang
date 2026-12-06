@@ -17,8 +17,6 @@
 //! 用 enum 之后，订阅方一个 `match` 就能处理所有事件，编译器还会在新增
 //! 事件时提示「这个 match 没覆盖新分支」。
 
-use std::sync::Arc;
-
 use chat_domain::friendship::{FriendRequest, Friendship};
 use chat_domain::identity::User;
 use chat_domain::interaction::ActionEvent;
@@ -200,9 +198,6 @@ impl EventBus for BroadcastEventBus {
         self.sender.subscribe()
     }
 }
-
-/// 供组合根使用的共享句柄。
-pub type SharedEventBus = Arc<dyn EventBus>;
 
 #[cfg(test)]
 mod tests {

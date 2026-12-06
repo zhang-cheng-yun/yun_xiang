@@ -14,5 +14,3 @@ pub mod preference;
 pub mod presence;
 pub mod richtext;
 pub mod shared;
-
-pub use shared::{active_member_ids, require_active, require_conversation, require_membership};

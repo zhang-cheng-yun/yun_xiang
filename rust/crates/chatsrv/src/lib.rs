@@ -93,8 +93,6 @@ pub async fn build(config: Config) -> Result<Container> {
         config: config.clone(),
         connections: connections.clone(),
         login_throttle: Arc::new(chat_adapter_http::throttle::LoginThrottle::new()),
-        clock: clock.clone(),
-        ids: ids.clone(),
         events: events.clone(),
 
         users: users.clone(),

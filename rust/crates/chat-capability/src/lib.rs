@@ -37,7 +37,7 @@ pub mod user_store;
 pub use clock::Clock;
 pub use conversation_hide_store::{ConversationHide, ConversationHideStore};
 pub use conversation_store::ConversationStore;
-pub use event_bus::{BroadcastEventBus, Event, EventBus, SharedEventBus};
+pub use event_bus::{BroadcastEventBus, Event, EventBus};
 pub use file_store::{FileStore, StoredFile};
 pub use friend_request_store::FriendRequestStore;
 pub use friendship_store::FriendshipStore;

@@ -32,9 +32,9 @@ use chat_application::preference::{
 use chat_application::presence::{GetReadPositions, MarkRead, SendTyping};
 use chat_application::richtext::PrepareRichMessage;
 use chat_capability::{
-    Clock, ConversationStore, EventBus, FileStore, FriendRequestStore, FriendshipStore, GrantStore,
-    ConversationHideStore, IdGenerator, MessageStore, PreferenceStore, ReadStore, StateStore,
-    TokenStore, UserStore,
+    ConversationHideStore, ConversationStore, EventBus, FileStore, FriendRequestStore,
+    FriendshipStore, GrantStore, MessageStore, PreferenceStore, ReadStore, StateStore, TokenStore,
+    UserStore,
 };
 use chat_common::Config;
 
@@ -48,8 +48,6 @@ use crate::throttle::LoginThrottle;
 #[derive(Clone)]
 pub struct AppDeps {
     pub config: Config,
-    pub clock: Arc<dyn Clock>,
-    pub ids: Arc<dyn IdGenerator>,
     pub events: Arc<dyn EventBus>,
     /// 在线连接。WebSocket 推送用它找人。
     pub connections: ConnectionRegistry,

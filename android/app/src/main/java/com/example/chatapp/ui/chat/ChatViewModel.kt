@@ -10,6 +10,7 @@ import com.example.chatapp.data.model.parseMessageList
 import com.example.chatapp.data.model.toMessage
 import com.example.chatapp.data.remote.ApiException
 import com.example.chatapp.data.remote.ChatApi
+import com.example.chatapp.data.remote.runApi
 import com.example.chatapp.data.remote.NetworkException
 import com.example.chatapp.data.remote.int
 import com.example.chatapp.data.remote.long
@@ -254,50 +255,47 @@ class ChatViewModel(
         _state.update { it.copy(loading = true, error = null) }
 
         viewModelScope.launch {
-            try {
-                // before_seq = Long.MAX_VALUE 表示「从最新往前数 N 条」。
-                //
-                // 不能只传 limit——服务端是 `ORDER BY seq ASC LIMIT ?`，
-                // 不传游标时 after_seq 默认 0，返回的是 **seq 最小的 50 条**，
-                // 也就是最早的一页。用户进群看到的是几个月前的第一条，
-                // 最新的聊天在屏幕外。
-                //
-                // 症状：会话超过 50 条时「聊天记录丢了一部分」。实际上不是
-                // 丢了，是每次都在拉最早的那 50 条，后面的从来没拉过。
-                val response = api.messages(
+            // before_seq = Long.MAX_VALUE 表示「从最新往前数 N 条」。
+            //
+            // 不能只传 limit——服务端是 `ORDER BY seq ASC LIMIT ?`，
+            // 不传游标时 after_seq 默认 0，返回的是 **seq 最小的 50 条**，
+            // 也就是最早的一页。用户进群看到的是几个月前的第一条，
+            // 最新的聊天在屏幕外。
+            //
+            // 症状：会话超过 50 条时「聊天记录丢了一部分」。实际上不是
+            // 丢了，是每次都在拉最早的那 50 条，后面的从来没拉过。
+            val response = runApi(
+                onError = { msg -> _state.update { it.copy(loading = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) {
+                api.messages(
                     conversationId,
                     beforeSeq = Long.MAX_VALUE,
                     limit = HISTORY_LIMIT,
                 )
-                val list = parseMessageList(response)
+            } ?: return@launch
 
-                // 以服务端返回的这一页为准，只保留本地还没确认的临时消息。
-                //
-                // 之前是「合并本地缓存 + 服务端这一页」，为的是不丢 WS 推送来
-                // 的消息。但 ViewModel 是被缓存的：用户先打开过会话、再去列表里
-                // 删掉聊天记录、对方发来新消息让会话回来、然后重新进来 —— 服务端
-                // 返回的只有新消息，合并却会把缓存里的旧消息全带回来，看起来
-                // 「删掉的聊天记录又出现了」。
-                //
-                // 服务端返回的窗口本来就是最权威的可见范围：最新 50 条（隐藏线
-                // 之前的已经过滤掉）。更早的历史由 loadMore 往上翻。
-                _state.update { current ->
-                    val pending = current.messages.filter { it.id.startsWith("local-") }
-                    val merged = (list + pending)
-                        .distinctBy { it.id }
-                        .sortedBy { it.seq }
-                    current.copy(loading = false, messages = merged, error = null)
-                }
-                reportReadIfNeeded(list)
-                loadRichStates(list)
-            } catch (e: NetworkException) {
-                _state.update { it.copy(loading = false, error = "连不上服务器：${e.message}") }
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
-                else _state.update { it.copy(loading = false, error = e.displayMessage()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "未知错误") }
+            val list = parseMessageList(response)
+
+            // 以服务端返回的这一页为准，只保留本地还没确认的临时消息。
+            //
+            // 之前是「合并本地缓存 + 服务端这一页」，为的是不丢 WS 推送来
+            // 的消息。但 ViewModel 是被缓存的：用户先打开过会话、再去列表里
+            // 删掉聊天记录、对方发来新消息让会话回来、然后重新进来 —— 服务端
+            // 返回的只有新消息，合并却会把缓存里的旧消息全带回来，看起来
+            // 「删掉的聊天记录又出现了」。
+            //
+            // 服务端返回的窗口本来就是最权威的可见范围：最新 50 条（隐藏线
+            // 之前的已经过滤掉）。更早的历史由 loadMore 往上翻。
+            _state.update { current ->
+                val pending = current.messages.filter { it.id.startsWith("local-") }
+                val merged = (list + pending)
+                    .distinctBy { it.id }
+                    .sortedBy { it.seq }
+                current.copy(loading = false, messages = merged, error = null)
             }
+            reportReadIfNeeded(list)
+            loadRichStates(list)
         }
     }
 
@@ -402,55 +400,47 @@ class ChatViewModel(
         _state.update { it.copy(sending = true, error = null) }
 
         viewModelScope.launch {
-            try {
-                // 第一步：上传
-                val uploaded = api.uploadFile(bytes, contentType, filename)
-                val fileId = uploaded.str("id")
-                if (fileId.isNullOrEmpty()) {
-                    _state.update {
-                        it.copy(sending = false, error = "上传成功但服务器没返回文件 ID")
-                    }
-                    return@launch
-                }
+            val sendFailed: (String) -> Unit = { msg ->
+                _state.update { it.copy(sending = false, error = msg) }
+            }
 
-                // 第二步：发消息
-                val response = api.sendImage(conversationId, fileId)
-                val real = response.obj("message")?.toMessage()
+            // 第一步：上传
+            val uploaded = runApi(onError = sendFailed, onAuthFailed = onAuthFailed) {
+                api.uploadFile(bytes, contentType, filename)
+            } ?: return@launch
 
-                if (real != null) {
-                    _state.update { current ->
-                        // 和 send() 一样的去重逻辑：服务端会同时用 WebSocket
-                        // 广播和 HTTP 响应给同一条消息，不能插两次。
-                        //
-                        // 注意 sending 一定要复位——之前这里在「消息已存在」
-                        // 分支直接返回 current，导致 sending 永远是 true，
-                        // 发送按钮一直转圈。
-                        if (current.messages.any { it.id == real.id }) {
-                            current.copy(sending = false)
-                        } else {
-                            current.copy(sending = false, messages = current.messages + real)
-                        }
-                    }
-                    reportReadIfNeeded(listOf(real))
-                } else {
-                    _state.update { it.copy(sending = false) }
-                }
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
+            val fileId = uploaded.str("id")
+            if (fileId.isNullOrEmpty()) {
                 _state.update {
-                    it.copy(
-                        sending = false,
-                        error = when (e.code) {
-                            "file.unsupported_image" -> "这个文件不是支持的图片格式（只接受 png/jpeg/gif/webp）"
-                            "file.too_large" -> "图片太大了（上限 50 MB）"
-                            else -> e.displayMessage()
-                        },
-                    )
+                    it.copy(sending = false, error = "上传成功但服务器没返回文件 ID")
                 }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(sending = false, error = "上传失败：${e.message}") }
-            } catch (e: Exception) {
-                _state.update { it.copy(sending = false, error = e.message ?: "上传失败") }
+                return@launch
+            }
+
+            // 第二步：发消息
+            val response = runApi(onError = sendFailed, onAuthFailed = onAuthFailed) {
+                api.sendImage(conversationId, fileId)
+            } ?: return@launch
+
+            val real = response.obj("message")?.toMessage()
+
+            if (real != null) {
+                _state.update { current ->
+                    // 和 send() 一样的去重逻辑：服务端会同时用 WebSocket
+                    // 广播和 HTTP 响应给同一条消息，不能插两次。
+                    //
+                    // 注意 sending 一定要复位——之前这里在「消息已存在」
+                    // 分支直接返回 current，导致 sending 永远是 true，
+                    // 发送按钮一直转圈。
+                    if (current.messages.any { it.id == real.id }) {
+                        current.copy(sending = false)
+                    } else {
+                        current.copy(sending = false, messages = current.messages + real)
+                    }
+                }
+                reportReadIfNeeded(listOf(real))
+            } else {
+                _state.update { it.copy(sending = false) }
             }
         }
     }

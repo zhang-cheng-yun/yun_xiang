@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "chat-adapter-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "chat-common",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "chat-adapter-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "chat-application"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chat-capability",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "chat-capability"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chat-common",
@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "chat-common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "chat-domain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ammonia",
  "argon2",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "chat-store-sqlite"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chat-capability",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "chatsrv"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "chat-adapter-http",

@@ -12,6 +12,7 @@ import com.example.chatapp.data.remote.friendly
 import com.example.chatapp.data.remote.arrayOf
 import com.example.chatapp.data.remote.long
 import com.example.chatapp.data.remote.obj
+import com.example.chatapp.data.remote.runApi
 import com.example.chatapp.data.remote.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -129,31 +130,23 @@ class GroupDetailViewModel(
     fun load() {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            try {
-                val response = api.conversation(conversationId)
-                val title = response.obj("conversation")?.str("title") ?: ""
-                val members = parseMembers(response)
+            val response = runApi(
+                onError = { msg -> _state.update { it.copy(loading = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.conversation(conversationId) } ?: return@launch
 
-                val mine = members.firstOrNull { it.user.id == myUserId }
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        error = null,
-                        title = title,
-                        members = members,
-                        myRole = mine?.role ?: "member",
-                    )
-                }
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update { it.copy(loading = false, error = e.displayMessage()) }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(loading = false, error = e.message) }
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = "读取失败：${e.message}") }
+            val title = response.obj("conversation")?.str("title") ?: ""
+            val members = parseMembers(response)
+
+            val mine = members.firstOrNull { it.user.id == myUserId }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    error = null,
+                    title = title,
+                    members = members,
+                    myRole = mine?.role ?: "member",
+                )
             }
         }
     }
@@ -270,20 +263,14 @@ class GroupDetailViewModel(
     private fun runAction(block: suspend () -> Unit) {
         _state.update { it.copy(busy = true, actionError = null) }
         viewModelScope.launch {
-            try {
-                block()
-                _state.update { it.copy(busy = false) }
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update { it.copy(busy = false, actionError = e.friendly()) }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(busy = false, actionError = e.message) }
-            } catch (e: Exception) {
-                _state.update { it.copy(busy = false, actionError = "操作失败：${e.message}") }
-            }
+            runApi(
+                onError = { msg ->
+                    _state.update { it.copy(busy = false, actionError = msg) }
+                },
+                onAuthFailed = onAuthFailed,
+            ) { block() } ?: return@launch
+
+            _state.update { it.copy(busy = false) }
         }
     }
 

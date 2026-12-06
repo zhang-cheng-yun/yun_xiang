@@ -42,10 +42,9 @@ impl MarkRead {
     ) -> Result<ReadPosition> {
         let _conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
 
-        let membership = self.convs.get_membership(conversation_id, actor_id).await?;
-        if !can_read(membership.as_ref()) {
-            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
-        }
+        // 必须是活跃成员。已退出的人不该再产生新的已读位置——
+        // `can_read` 对已退出的人也是 true（保留只读历史），不能拿它当门槛。
+        require_active(self.convs.as_ref(), conversation_id, actor_id).await?;
 
         let position = ReadPosition {
             user_id: actor_id.clone(),

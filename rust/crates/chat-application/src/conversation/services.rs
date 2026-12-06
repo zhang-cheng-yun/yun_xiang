@@ -873,12 +873,21 @@ impl ListConversations {
 
             let position = self.reads.get(actor_id, &conversation.id).await?;
             let last_read = position.map(|p| p.last_read_seq).unwrap_or(0);
+
+            // 「删除聊天记录」之后，隐藏线之前的消息对他不可见，也不能算进
+            // 未读：删掉 50 条、对方再发 1 条，未读数应该是 1，不是 51。
+            let visible_floor = last_read.max(
+                hide.as_ref()
+                    .map(|h| h.hidden_before_seq)
+                    .unwrap_or(0),
+            );
+
             // 退群之后不该再有「未读」——他没资格读了
             let unread = if left_at.is_some() {
                 0
             } else {
                 match &last {
-                    Some(_) => self.msgs.count_after(&conversation.id, last_read).await?,
+                    Some(_) => self.msgs.count_after(&conversation.id, visible_floor).await?,
                     None => 0,
                 }
             };
@@ -967,10 +976,13 @@ impl HideMessages {
     ) -> Result<i64> {
         let _conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
 
-        // 必须是成员。已退出的人不能删——他本来也看不到新消息，
+        // 必须是**活跃**成员。已退出的人不能删——他本来也看不到新消息，
         // 让他删会让「隐藏线」和退群时间混在一起，语义混乱。
+        //
+        // 注意这里不能用 `can_read`：它的语义是「有成员记录就能读」，包含
+        // 已退出的人。之前就是用错成 can_read，注释写的规则根本没执行。
         let membership = self.convs.get_membership(conversation_id, actor_id).await?;
-        if !can_read(membership.as_ref()) {
+        if !membership.as_ref().map(|m| m.is_active()).unwrap_or(false) {
             return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
         }
 

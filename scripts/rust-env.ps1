@@ -39,9 +39,9 @@ $env:PATH = "$env:CARGO_HOME\bin;$env:PATH"
 $MinGWBin = $env:MINGW_BIN
 if (-not $MinGWBin) {
     $candidates = @(
-        "C:\mingw64\mingw64\bin",
         "C:\msys64\mingw64\bin",
-        "C:\mingw64\bin"
+        "C:\mingw64\bin",
+        "D:\msys64\mingw64\bin"
     )
     $MinGWBin = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
 }

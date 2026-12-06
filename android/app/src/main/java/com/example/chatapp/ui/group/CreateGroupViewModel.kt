@@ -9,6 +9,7 @@ import com.example.chatapp.data.remote.ChatApi
 import com.example.chatapp.data.remote.NetworkException
 import com.example.chatapp.data.remote.friendly
 import com.example.chatapp.data.remote.obj
+import com.example.chatapp.data.remote.runApi
 import com.example.chatapp.data.remote.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,22 +72,14 @@ class CreateGroupViewModel(
     private fun loadFriends() {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            try {
-                val response = api.friends()
-                // parseFriendList 返回 List<Friend>，这里只要里面的 user
-                val list = parseFriendList(response).map { it.user }
-                _state.update { it.copy(loading = false, friends = list, error = null) }
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update { it.copy(loading = false, error = e.displayMessage()) }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(loading = false, error = e.message) }
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = "读取好友失败：${e.message}") }
-            }
+            val response = runApi(
+                onError = { msg -> _state.update { it.copy(loading = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.friends() } ?: return@launch
+
+            // parseFriendList 返回 List<Friend>，这里只要里面的 user
+            val list = parseFriendList(response).map { it.user }
+            _state.update { it.copy(loading = false, friends = list, error = null) }
         }
     }
 
@@ -111,32 +104,26 @@ class CreateGroupViewModel(
 
         _state.update { it.copy(creating = true, error = null) }
         viewModelScope.launch {
-            try {
-                val response = api.createConversation(
+            val response = runApi(
+                onError = { msg -> _state.update { it.copy(creating = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) {
+                api.createConversation(
                     kind = "group",
                     title = s.title.trim(),
                     memberIds = s.selected.toList(),
                 )
-                val conversation = response.obj("conversation")
-                val id = conversation?.str("id")
+            } ?: return@launch
 
-                _state.update {
-                    it.copy(
-                        creating = false,
-                        createdId = id,
-                        createdTitle = conversation?.str("title") ?: s.title.trim(),
-                    )
-                }
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update { it.copy(creating = false, error = e.friendly()) }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(creating = false, error = e.message) }
-            } catch (e: Exception) {
-                _state.update { it.copy(creating = false, error = "创建失败：${e.message}") }
+            val conversation = response.obj("conversation")
+            val id = conversation?.str("id")
+
+            _state.update {
+                it.copy(
+                    creating = false,
+                    createdId = id,
+                    createdTitle = conversation?.str("title") ?: s.title.trim(),
+                )
             }
         }
     }

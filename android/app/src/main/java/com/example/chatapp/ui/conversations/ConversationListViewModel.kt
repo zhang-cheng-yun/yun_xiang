@@ -43,6 +43,25 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
     /** token 失效时通知上层切回登录页。 */
     var onAuthFailed: (() -> Unit)? = null
 
+    /**
+     * 每次刷新自增。响应回来时对不上当前值，说明已经有一次更新的刷新在跑，
+     * 这份旧数据直接丢掉。
+     *
+     * 没有它的话：群里连发 3 条消息会触发 3 次 refresh，3 个 GET 同时在飞，
+     * **谁最后返回谁说了算**。一个早发出、晚返回的响应会把新列表覆盖回旧状态，
+     * 用户看到未读数/最后一条消息偶尔倒退。
+     */
+    private var refreshSeq = 0L
+
+    /**
+     * 本地刚删掉、服务端可能还没提交的会话 id。
+     *
+     * 删除是「本地先移除，再发请求」。这中间如果被推送触发一次刷新，
+     * 服务端还没提交隐藏，响应里仍然带着这一行——删掉的行就「复活」了，
+     * 而且成功路径不再刷新，它会一直留着。
+     */
+    private val pendingHidden = mutableSetOf<String>()
+
     fun load() {
         if (_state.value.loading) return
         refresh(initial = _state.value.conversations.isEmpty())
@@ -50,11 +69,14 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
 
     fun refresh(initial: Boolean = false) {
         _state.update { it.copy(loading = true, initialLoading = initial, error = null) }
+        val seq = ++refreshSeq
 
         viewModelScope.launch {
             try {
                 val response = api.conversations()
+                if (seq != refreshSeq) return@launch
                 val list = parseConversationList(response)
+                    .filterNot { pendingHidden.contains(it.id) }
                 _state.update {
                     it.copy(
                         loading = false,
@@ -64,6 +86,7 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
                     )
                 }
             } catch (e: NetworkException) {
+                if (seq != refreshSeq) return@launch
                 _state.update {
                     it.copy(
                         loading = false,
@@ -74,7 +97,7 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
             } catch (e: ApiException) {
                 if (e.isAuthError) {
                     onAuthFailed?.invoke()
-                } else {
+                } else if (seq == refreshSeq) {
                     _state.update {
                         it.copy(
                             loading = false,
@@ -84,6 +107,7 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
                     }
                 }
             } catch (e: Exception) {
+                if (seq != refreshSeq) return@launch
                 _state.update {
                     it.copy(
                         loading = false,
@@ -109,7 +133,9 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
      * @param onError 失败时的提示。成功时不回调。
      */
     fun deleteMessages(conversationId: String, onError: (String) -> Unit) {
-        // 先从列表里拿掉，动画才是即时的
+        // 先从列表里拿掉，动画才是即时的；同时记进 pendingHidden，
+        // 防止这期间的刷新把它加回来
+        pendingHidden.add(conversationId)
         _state.update { current ->
             current.copy(conversations = current.conversations.filterNot { it.id == conversationId })
         }
@@ -117,13 +143,18 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
         viewModelScope.launch {
             try {
                 api.hideMessages(conversationId)
+                // 服务端已提交，后面刷新拿到的列表里本来就不会有它
+                pendingHidden.remove(conversationId)
             } catch (e: NetworkException) {
+                pendingHidden.remove(conversationId)
                 onError("连不上服务器：${e.message}")
                 refresh()
             } catch (e: ApiException) {
+                pendingHidden.remove(conversationId)
                 if (e.isAuthError) onAuthFailed?.invoke() else onError(e.displayMessage())
                 refresh()
             } catch (e: Exception) {
+                pendingHidden.remove(conversationId)
                 onError(e.message ?: "未知错误")
                 refresh()
             }
@@ -138,6 +169,7 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
      * 已解散的行上提供这个入口。
      */
     fun deleteConversation(conversationId: String, onError: (String) -> Unit) {
+        pendingHidden.add(conversationId)
         _state.update { current ->
             current.copy(conversations = current.conversations.filterNot { it.id == conversationId })
         }
@@ -145,13 +177,17 @@ class ConversationListViewModel(private val api: ChatApi) : ViewModel() {
         viewModelScope.launch {
             try {
                 api.hideConversation(conversationId)
+                pendingHidden.remove(conversationId)
             } catch (e: NetworkException) {
+                pendingHidden.remove(conversationId)
                 onError("连不上服务器：${e.message}")
                 refresh()
             } catch (e: ApiException) {
+                pendingHidden.remove(conversationId)
                 if (e.isAuthError) onAuthFailed?.invoke() else onError(e.displayMessage())
                 refresh()
             } catch (e: Exception) {
+                pendingHidden.remove(conversationId)
                 onError(e.message ?: "未知错误")
                 refresh()
             }

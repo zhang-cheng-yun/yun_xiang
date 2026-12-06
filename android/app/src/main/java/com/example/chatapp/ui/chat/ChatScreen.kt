@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -180,7 +181,21 @@ fun ChatScreen(
     //
     // 代价是「进群时没有滚动动画」。聊天 App 本来就是一进来就停在最新
     // 消息处，不需要动画。
+    // 只有「本来就停在底部附近」才自动滚到最新。
+    //
+    // 之前是无条件 scrollToItem：用户往上翻看昨天的记录，群里来一条消息就
+    // 被瞬间拽回底部，正在读的内容直接丢失。判断依据是「最后一项是否在
+    // 可见范围内（留 4 行余量）」——用户自己滑到底部时，行为保持不变。
+    var stickToBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible >= info.totalItemsCount - 4
+        }.collect { atBottom -> stickToBottom = atBottom }
+    }
     LaunchedEffect(state.messages.size) {
+        if (!stickToBottom) return@LaunchedEffect
         val target = state.messages.lastIndex
         if (target < 0) return@LaunchedEffect
         runCatching {
@@ -282,7 +297,9 @@ fun ChatScreen(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                 },
-                enabled = !state.sending,
+                // 输入区保持可用（见 InputBar 里对 enabled 的说明），
+                // 真正拦截重复发送的是 send() 里的 sending 判断
+                enabled = true,
                 sending = state.sending,
             )
         },
@@ -625,12 +642,16 @@ private fun ChatInputBar(
                 modifier = Modifier.weight(1f),
                 maxLines = 5,
                 shape = RoundedCornerShape(22.dp),
-                enabled = !sending,
+                // 发送期间**不**禁用：禁用会让输入框失焦、键盘收起，
+                // 用户想连着说两句就得重新点一下输入框。重复发送由
+                // ChatViewModel.send() 里的 `sending` 判断挡住。
+                enabled = true,
             )
             Spacer(Modifier.width(8.dp))
             FilledIconButton(
                 onClick = onSend,
-                enabled = enabled && value.isNotBlank(),
+                // 发送中不能再点（输入框本身保持可编辑）
+                enabled = enabled && !sending && value.isNotBlank(),
                 modifier = Modifier.size(48.dp),
             ) {
                 if (sending) {

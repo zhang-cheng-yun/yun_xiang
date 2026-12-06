@@ -206,6 +206,13 @@ impl MessageStore for SqliteMessageStore {
         // 已退出的成员：只看到退群前的消息
         let until = until_ts.map(|t| t.as_millis()).unwrap_or(i64::MAX);
 
+        // 下界取两个条件里更严的那个。
+        //
+        // 之前「往前翻」那条分支只绑了 min_seq，客户端的 after_seq 被静默丢弃
+        // ——传 after_seq=100&before_seq=200 会拿到整个 1..200 区间，看起来
+        // 像「重复返回旧消息」。
+        let lower = after_seq.max(min_seq);
+
         let rows = match before_seq {
             // 往前翻：取 seq < before_seq 的最后 N 条。
             //
@@ -222,8 +229,9 @@ impl MessageStore for SqliteMessageStore {
                 )
                 .bind(conversation_id.as_str())
                 .bind(before)
-                // min_seq：用户「删除聊天记录」后，更早的消息对他不可见
-                .bind(min_seq)
+                // lower = max(after_seq, min_seq)：既尊重「删除聊天记录」的
+                // 隐藏线，也尊重调用方要的窗口下界
+                .bind(lower)
                 .bind(since)
                 .bind(until)
                 .bind(limit)
@@ -237,12 +245,11 @@ impl MessageStore for SqliteMessageStore {
             // 往后翻（默认）：原有的增量语义，不变。
             None => sqlx::query(
                 "SELECT * FROM messages
-                 WHERE conversation_id = ? AND seq > ? AND seq > ? AND created_at >= ? AND created_at <= ?
+                 WHERE conversation_id = ? AND seq > ? AND created_at >= ? AND created_at <= ?
                  ORDER BY seq ASC LIMIT ?",
             )
             .bind(conversation_id.as_str())
-            .bind(after_seq)
-            .bind(min_seq)
+            .bind(lower)
             .bind(since)
             .bind(until)
             .bind(limit)
@@ -535,6 +542,25 @@ mod tests {
             ctx.store.last_message(&c, None).await.unwrap().unwrap().seq,
             2
         );
+    }
+
+    /// 同时给 before_seq 和 after_seq 时，两个边界都要生效。
+    #[tokio::test]
+    async fn history_respects_both_cursors() {
+        let ctx = setup().await;
+        let c = ConversationId::new("c1");
+        for (id, seq) in [("m1", 1), ("m2", 2), ("m3", 3), ("m4", 4), ("m5", 5)] {
+            ctx.store.append(&text_message(id, seq, id)).await.unwrap();
+        }
+
+        // 只要 (2, 5) 之间的：3 和 4
+        let window = ctx
+            .store
+            .list_history(&c, 2, Some(5), 0, 100, None, None)
+            .await
+            .unwrap();
+        let seqs: Vec<i64> = window.iter().map(|m| m.seq).collect();
+        assert_eq!(seqs, vec![3, 4]);
     }
 
     #[tokio::test]

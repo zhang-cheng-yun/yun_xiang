@@ -199,9 +199,12 @@ impl MessageStore for SqliteMessageStore {
         min_seq: i64,
         limit: i64,
         since_ts: Option<chat_domain::shared::Timestamp>,
+        until_ts: Option<chat_domain::shared::Timestamp>,
     ) -> Result<Vec<Message>> {
-        // since_ts 为 None 时用一个不可能达到的负数，避免写两条 SQL。
+        // since_ts / until_ts 为 None 时用不可能达到的边界，避免写多条 SQL。
         let since = since_ts.map(|t| t.as_millis()).unwrap_or(i64::MIN);
+        // 已退出的成员：只看到退群前的消息
+        let until = until_ts.map(|t| t.as_millis()).unwrap_or(i64::MAX);
 
         let rows = match before_seq {
             // 往前翻：取 seq < before_seq 的最后 N 条。
@@ -214,7 +217,7 @@ impl MessageStore for SqliteMessageStore {
             Some(before) => {
                 let mut rows = sqlx::query(
                     "SELECT * FROM messages
-                     WHERE conversation_id = ? AND seq < ? AND seq > ? AND created_at >= ?
+                     WHERE conversation_id = ? AND seq < ? AND seq > ? AND created_at >= ? AND created_at <= ?
                      ORDER BY seq DESC LIMIT ?",
                 )
                 .bind(conversation_id.as_str())
@@ -222,6 +225,7 @@ impl MessageStore for SqliteMessageStore {
                 // min_seq：用户「删除聊天记录」后，更早的消息对他不可见
                 .bind(min_seq)
                 .bind(since)
+                .bind(until)
                 .bind(limit)
                 .fetch_all(&self.pool)
                 .await
@@ -233,13 +237,14 @@ impl MessageStore for SqliteMessageStore {
             // 往后翻（默认）：原有的增量语义，不变。
             None => sqlx::query(
                 "SELECT * FROM messages
-                 WHERE conversation_id = ? AND seq > ? AND seq > ? AND created_at >= ?
+                 WHERE conversation_id = ? AND seq > ? AND seq > ? AND created_at >= ? AND created_at <= ?
                  ORDER BY seq ASC LIMIT ?",
             )
             .bind(conversation_id.as_str())
             .bind(after_seq)
             .bind(min_seq)
             .bind(since)
+            .bind(until)
             .bind(limit)
             .fetch_all(&self.pool)
             .await
@@ -249,11 +254,19 @@ impl MessageStore for SqliteMessageStore {
         rows.iter().map(row_to_message).collect()
     }
 
-    async fn last_message(&self, conversation_id: &ConversationId) -> Result<Option<Message>> {
+    async fn last_message(
+        &self,
+        conversation_id: &ConversationId,
+        until_ts: Option<chat_domain::shared::Timestamp>,
+    ) -> Result<Option<Message>> {
+        let until = until_ts.map(|t| t.as_millis()).unwrap_or(i64::MAX);
         let row = sqlx::query(
-            "SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1",
+            "SELECT * FROM messages
+             WHERE conversation_id = ? AND created_at <= ?
+             ORDER BY seq DESC LIMIT 1",
         )
         .bind(conversation_id.as_str())
+        .bind(until)
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| storage_error("读最后一条消息", e))?;
@@ -456,7 +469,7 @@ mod tests {
         }
         let history = ctx
             .store
-            .list_history(&ConversationId::new("c1"), 0, None, 0, 100, None)
+            .list_history(&ConversationId::new("c1"), 0, None, 0, 100, None, None)
             .await
             .unwrap();
         let seqs: Vec<i64> = history.iter().map(|m| m.seq).collect();
@@ -468,18 +481,60 @@ mod tests {
         let ctx = setup().await;
         let c = ConversationId::new("c1");
 
-        assert!(ctx.store.last_message(&c).await.unwrap().is_none());
+        assert!(ctx.store.last_message(&c, None).await.unwrap().is_none());
         assert_eq!(ctx.store.count_after(&c, 0).await.unwrap(), 0);
 
         for (id, seq) in [("m1", 1), ("m2", 2), ("m3", 3)] {
             ctx.store.append(&text_message(id, seq, id)).await.unwrap();
         }
 
-        let last = ctx.store.last_message(&c).await.unwrap().unwrap();
+        let last = ctx.store.last_message(&c, None).await.unwrap().unwrap();
         assert_eq!(last.seq, 3);
         assert_eq!(ctx.store.count_after(&c, 0).await.unwrap(), 3);
         assert_eq!(ctx.store.count_after(&c, 1).await.unwrap(), 2);
         assert_eq!(ctx.store.count_after(&c, 3).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn history_respects_until_ts_for_left_members() {
+        let ctx = setup().await;
+        let c = ConversationId::new("c1");
+
+        let mut before_leave = text_message("m1", 1, "退群前的");
+        before_leave.created_at = Timestamp(1_000);
+        let mut after_leave = text_message("m2", 2, "退群后的");
+        after_leave.created_at = Timestamp(3_000);
+        ctx.store.append(&before_leave).await.unwrap();
+        ctx.store.append(&after_leave).await.unwrap();
+
+        // 不设上限（还在群里）：两条都能看到
+        let all = ctx
+            .store
+            .list_history(&c, 0, None, 0, 100, None, None)
+            .await
+            .unwrap();
+        assert_eq!(all.len(), 2);
+
+        // 退群时间是 2000：只能看到退群前的那条
+        let left = ctx
+            .store
+            .list_history(&c, 0, None, 0, 100, None, Some(Timestamp(2_000)))
+            .await
+            .unwrap();
+        assert_eq!(left.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![1]);
+
+        // 「最后一条消息」也要卡住，否则会话列表里能读到退群后的内容
+        let last = ctx
+            .store
+            .last_message(&c, Some(Timestamp(2_000)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(last.seq, 1);
+        assert_eq!(
+            ctx.store.last_message(&c, None).await.unwrap().unwrap().seq,
+            2
+        );
     }
 
     #[tokio::test]

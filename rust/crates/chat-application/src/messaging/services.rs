@@ -186,6 +186,15 @@ impl ListHistory {
             None
         };
 
+        // 已退出的成员：只能看退群前的消息。
+        //
+        // 这是「退群保留只读历史」的边界。没有这个上限，任何人退群（或被踢）
+        // 之后仍然能一直拉到群里的新消息，等于留了一个无法撤销的只读后门。
+        let until_ts = match membership.as_ref() {
+            Some(m) if !m.is_active() => m.left_at,
+            _ => None,
+        };
+
         // 这个用户对这个会话的隐藏状态。一次查询拿全，够两个条件用。
         let hide = self.hides.get(actor_id, conversation_id).await?;
 
@@ -212,6 +221,7 @@ impl ListHistory {
                 hidden_before,
                 window.limit,
                 since_ts,
+                until_ts,
             )
             .await?;
 
@@ -270,6 +280,18 @@ impl GetMessage {
             .await?;
         if !can_read(membership.as_ref()) {
             return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
+        }
+
+        // 单条消息也要受同样的边界：已退出的人只能读退群前的那部分。
+        // 否则他只要记住一个消息 id，就能绕过历史接口一直读新的。
+        if let Some(m) = membership.as_ref() {
+            if !m.is_active() {
+                if let Some(left_at) = m.left_at {
+                    if message.created_at > left_at {
+                        return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
+                    }
+                }
+            }
         }
 
         if message.rich.is_none() {

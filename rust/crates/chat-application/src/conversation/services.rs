@@ -750,7 +750,15 @@ impl ListConversations {
                     .unwrap_or_else(|| "群聊".to_string()),
             };
 
-            let last = self.msgs.last_message(&conversation.id).await?;
+            // 已退出的成员只保留退群前的只读历史：最后一条消息和未读数都
+            // 必须卡在 `left_at`，否则他一轮询就能看到退群之后的所有内容。
+            let left_at = if membership.is_active() {
+                None
+            } else {
+                membership.left_at
+            };
+
+            let last = self.msgs.last_message(&conversation.id, left_at).await?;
 
             // 隐藏记录：两种删除方式各自过滤
             let hide = self.hides.get(actor_id, &conversation.id).await?;
@@ -774,9 +782,14 @@ impl ListConversations {
 
             let position = self.reads.get(actor_id, &conversation.id).await?;
             let last_read = position.map(|p| p.last_read_seq).unwrap_or(0);
-            let unread = match &last {
-                Some(_) => self.msgs.count_after(&conversation.id, last_read).await?,
-                None => 0,
+            // 退群之后不该再有「未读」——他没资格读了
+            let unread = if left_at.is_some() {
+                0
+            } else {
+                match &last {
+                    Some(_) => self.msgs.count_after(&conversation.id, last_read).await?,
+                    None => 0,
+                }
             };
 
             let dissolved = conversation.is_dissolved();
@@ -874,7 +887,7 @@ impl HideMessages {
         // 但会话本来也没内容，列表会显示「还没有消息」）。
         let hidden_before = self
             .msgs
-            .last_message(conversation_id)
+            .last_message(conversation_id, None)
             .await?
             .map(|m| m.seq)
             .unwrap_or(0);

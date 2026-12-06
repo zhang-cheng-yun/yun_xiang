@@ -29,6 +29,9 @@ pub trait MessageStore: Send + Sync {
     /// - `limit`：最多返回多少条
     /// - `since_ts`：只返回 `created_at >= since_ts` 的消息。用于
     ///   `history_visibility = after_join` 的会话——新成员看不到入群前的消息。
+    /// - `until_ts`：只返回 `created_at <= until_ts` 的消息。用于**已退出**的
+    ///   成员——他保留退群前的只读历史，但看不到退群之后的新消息。
+    ///   `None` 表示不设上限。
     ///
     /// 两个游标同时给时 `before_seq` 优先（往前翻是有上下文的操作，
     /// `after_seq` 在这种场景下没有意义）。
@@ -40,10 +43,18 @@ pub trait MessageStore: Send + Sync {
         min_seq: i64,
         limit: i64,
         since_ts: Option<chat_domain::shared::Timestamp>,
+        until_ts: Option<chat_domain::shared::Timestamp>,
     ) -> Result<Vec<Message>>;
 
     /// 会话里 seq 最大的那条消息。没有消息时返回 `None`。
-    async fn last_message(&self, conversation_id: &ConversationId) -> Result<Option<Message>>;
+    ///
+    /// `until_ts` 的含义和 [`MessageStore::list_history`] 一致：已退出的成员
+    /// 只能看到退群前的最后一条。
+    async fn last_message(
+        &self,
+        conversation_id: &ConversationId,
+        until_ts: Option<chat_domain::shared::Timestamp>,
+    ) -> Result<Option<Message>>;
 
     /// `seq` 之后有多少条消息。用来算未读数。
     async fn count_after(&self, conversation_id: &ConversationId, seq: i64) -> Result<usize>;

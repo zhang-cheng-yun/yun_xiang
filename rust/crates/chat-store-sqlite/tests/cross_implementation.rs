@@ -205,7 +205,10 @@ async fn reads_three_kinds_of_messages() {
     let msgs = SqliteMessageStore::new(db.pool().clone());
     let conv_id = ConversationId::new(&ids.conversation);
 
-    let history = msgs.list_history(&conv_id, 0, None, 0, 100, None).await.unwrap();
+    let history = msgs
+        .list_history(&conv_id, 0, None, 0, 100, None, None)
+        .await
+        .unwrap();
     assert_eq!(history.len(), 3);
 
     // 按 seq 升序
@@ -260,7 +263,7 @@ async fn reads_last_message_and_counts() {
     let msgs = SqliteMessageStore::new(db.pool().clone());
     let conv_id = ConversationId::new(&ids.conversation);
 
-    let last = msgs.last_message(&conv_id).await.unwrap().unwrap();
+    let last = msgs.last_message(&conv_id, None).await.unwrap().unwrap();
     assert_eq!(last.seq, 3);
 
     assert_eq!(msgs.count_after(&conv_id, 0).await.unwrap(), 3);

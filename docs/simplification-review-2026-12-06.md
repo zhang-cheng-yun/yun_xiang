@@ -6,7 +6,7 @@
 |---|---|---|
 | 第 1 批：零风险删除 | **已完成** | Rust 净减约 240 行 + 12 条依赖 + 1 表 2 列；Android 减 521 行 + 1 个依赖 |
 | 第 2 批：收敛重复 | 进行中 | 已完成 R2 `as_str`（17 处）、R3 序列化复用、R7 构造器、R8 文件名；R1 权限前置只做了 5/15（`can_read` 那 5 处），`can_xxx` 的 10 处待做；R8 的 CLI 图片魔数**不做**（见下） |
-| 第 3 批：Android 组件化 | 待做 | R4 `runApi`、R5 对话框、R6 状态块 |
+| 第 3 批：Android 组件化 | 进行中 | 已完成 R5 对话框（`ConfirmDialog`/`MessageDialog`，替换 10 个）、R6 状态块（`EmptyState`/`ErrorRetry`/`LoadingBox`，替换好友页 + agent 页）、`isAuthFailureCode` 统一；剩余：ChatScreen/群详情/建群页/会话列表的状态块、R4 `runApi` |
 | 第 4 批：结构简化 | **暂不做** | 需先补「换实现」测试，否则删完无法证明那层有过价值 |
 
 第 1 批的提交：`4648870`（死 token 实现）、`1b6a84b`（8 个占位函数 + 2 个死工具）、

@@ -8,6 +8,7 @@ import com.example.chatapp.data.remote.ApiException
 import com.example.chatapp.data.remote.ChatApi
 import com.example.chatapp.data.remote.NetworkException
 import com.example.chatapp.data.remote.friendly
+import com.example.chatapp.data.remote.runApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -155,33 +156,23 @@ class AgentsViewModel(
 
         _state.update { it.copy(creating = true, createError = null) }
         viewModelScope.launch {
-            try {
-                val json = api.createAgent(h, d.ifBlank { null }, resetPassword)
-                val token = json["token"]?.toString()?.trim('"')
+            val json = runApi(
+                onError = { msg -> _state.update { it.copy(creating = false, createError = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.createAgent(h, d.ifBlank { null }, resetPassword) } ?: return@launch
 
-                _state.update {
-                    it.copy(
-                        creating = false,
-                        createError = null,
-                        createdToken = token,
-                        createdHandle = h,
-                    )
-                }
-                // 重新拉一次列表，让新 agent 出现
-                refresh()
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update { it.copy(creating = false, createError = e.friendly()) }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(creating = false, createError = e.message) }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(creating = false, createError = "创建失败：${e.message}")
-                }
+            val token = json["token"]?.toString()?.trim('"')
+
+            _state.update {
+                it.copy(
+                    creating = false,
+                    createError = null,
+                    createdToken = token,
+                    createdHandle = h,
+                )
             }
+            // 重新拉一次列表，让新 agent 出现
+            refresh()
         }
     }
 
@@ -207,34 +198,22 @@ class AgentsViewModel(
     fun resetToken(handle: String) {
         _state.update { it.copy(resettingHandle = handle, resetError = null) }
         viewModelScope.launch {
-            try {
-                val json = api.resetAgentToken(handle)
-                val token = json["token"]?.toString()?.trim('"')
+            val json = runApi(
+                onError = { msg ->
+                    _state.update { it.copy(resettingHandle = null, resetError = msg) }
+                },
+                onAuthFailed = onAuthFailed,
+            ) { api.resetAgentToken(handle) } ?: return@launch
 
-                _state.update {
-                    it.copy(
-                        resettingHandle = null,
-                        resetError = null,
-                        resetToken = token,
-                        resetHandle = handle,
-                    )
-                }
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update {
-                    it.copy(resettingHandle = null, resetError = e.friendly())
-                }
-            } catch (e: NetworkException) {
-                _state.update {
-                    it.copy(resettingHandle = null, resetError = e.message)
-                }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(resettingHandle = null, resetError = "重置失败：${e.message}")
-                }
+            val token = json["token"]?.toString()?.trim('"')
+
+            _state.update {
+                it.copy(
+                    resettingHandle = null,
+                    resetError = null,
+                    resetToken = token,
+                    resetHandle = handle,
+                )
             }
         }
     }
@@ -246,27 +225,15 @@ class AgentsViewModel(
     fun delete(handle: String) {
         _state.update { it.copy(deletingHandle = handle, deleteError = null) }
         viewModelScope.launch {
-            try {
-                api.deleteAgent(handle)
-                _state.update { it.copy(deletingHandle = null, deleteError = null) }
-                refresh()
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update {
-                    it.copy(deletingHandle = null, deleteError = e.friendly())
-                }
-            } catch (e: NetworkException) {
-                _state.update {
-                    it.copy(deletingHandle = null, deleteError = e.message)
-                }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(deletingHandle = null, deleteError = "删除失败：${e.message}")
-                }
-            }
+            runApi(
+                onError = { msg ->
+                    _state.update { it.copy(deletingHandle = null, deleteError = msg) }
+                },
+                onAuthFailed = onAuthFailed,
+            ) { api.deleteAgent(handle) } ?: return@launch
+
+            _state.update { it.copy(deletingHandle = null, deleteError = null) }
+            refresh()
         }
     }
 

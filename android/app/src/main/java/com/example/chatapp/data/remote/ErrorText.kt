@@ -60,6 +60,10 @@ fun ApiException.friendly(): String = when (code) {
     "friend.cannot_self" -> "不能加自己为好友"
     "friend.required" -> "你们还不是好友，先发申请"
 
+    // ---- 文件 ----
+    "file.unsupported_image" -> "这个文件不是支持的图片格式"
+    "file.too_large" -> "图片太大了（上限 50 MB）"
+
     // ---- 偏好 ----
     "pref.grant_target_not_agent" -> "只能授权给 agent，不能授权给人的账号"
 

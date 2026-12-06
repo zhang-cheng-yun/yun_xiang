@@ -48,11 +48,6 @@ pub struct Limits {
     pub segment_delay_ms_max: u64,
     pub messages_per_page_max: usize,
     pub agents_per_user: u64,
-    /// 图片小于这个尺寸时，消息里直接带 base64。
-    ///
-    /// agent 拿到就能喂给多模态模型，不用再发一次请求下载。超过这个尺寸只给
-    /// URL——把几 MB 塞进每条消息会明显拖慢列表和历史接口。
-    pub inline_image_bytes: u64,
 }
 
 impl Default for Limits {
@@ -67,7 +62,6 @@ impl Default for Limits {
             segment_delay_ms_max: 2_000,
             messages_per_page_max: 100,
             agents_per_user: 10,
-            inline_image_bytes: 200_000,
         }
     }
 }
@@ -92,7 +86,6 @@ impl Limits {
                 d.messages_per_page_max as u64,
             ) as usize,
             agents_per_user: env_int("CHAT_LIMIT_AGENTS_PER_USER", d.agents_per_user),
-            inline_image_bytes: env_int("CHAT_LIMIT_INLINE_IMAGE_BYTES", d.inline_image_bytes),
         }
     }
 }
@@ -106,7 +99,6 @@ pub struct Config {
     pub port: u16,
     pub log_level: String,
     pub token_ttl_seconds: u64,
-    pub agent_token_ttl_seconds: u64,
     pub limits: Limits,
     pub allow_open_registration: bool,
     /// 前端静态文件目录。目录不存在时不挂载前端，只提供 API。
@@ -131,7 +123,6 @@ impl Config {
             port: env_int("CHAT_PORT", 8000) as u16,
             log_level: env_str("CHAT_LOG_LEVEL", "INFO"),
             token_ttl_seconds: env_int("CHAT_TOKEN_TTL_SECONDS", 86_400),
-            agent_token_ttl_seconds: env_int("CHAT_AGENT_TOKEN_TTL_SECONDS", 365 * 86_400),
             limits: Limits::from_env(),
             allow_open_registration: env_bool("CHAT_ALLOW_OPEN_REGISTRATION", true),
         }
@@ -195,7 +186,6 @@ mod tests {
         assert_eq!(l.segment_delay_ms_max, 2_000);
         assert_eq!(l.messages_per_page_max, 100);
         assert_eq!(l.agents_per_user, 10);
-        assert_eq!(l.inline_image_bytes, 200_000);
     }
 
     #[test]
@@ -228,7 +218,6 @@ mod tests {
             port: 8000,
             log_level: "INFO".to_string(),
             token_ttl_seconds: 86_400,
-            agent_token_ttl_seconds: 31_536_000,
             limits: Limits::default(),
             allow_open_registration: true,
             web_dir: PathBuf::from("web"),

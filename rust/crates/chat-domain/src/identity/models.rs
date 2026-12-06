@@ -115,12 +115,15 @@ impl User {
 
 /// token 能做什么。
 ///
-/// 第一阶段默认给全量权限，但字段先留着：以后要限制「某个 agent 只能访问
-/// 三个会话」时，不用改表结构，只改 scope 的 JSON。
+/// 现在只有两个能力位：能不能建会话、能不能发富消息。两处检查在
+/// `chat-adapter-http/src/auth.rs` 的 `ensure_can_*`。
+///
+/// 早先还有 `all_conversations` / `conversation_ids`（想限制「只能访问某几个
+/// 会话」），但全仓库没有任何签发方会写它们，也没有读取点——留着只会让人以为
+/// 这个限制生效了。真要按会话发受限 token 时再加回来，并同时把检查接进
+/// 各 handler，否则加了也是摆设。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenScope {
-    pub all_conversations: bool,
-    pub conversation_ids: Vec<String>,
     pub can_create_conversation: bool,
     pub can_send_rich: bool,
 }
@@ -128,8 +131,6 @@ pub struct TokenScope {
 impl Default for TokenScope {
     fn default() -> Self {
         Self {
-            all_conversations: true,
-            conversation_ids: Vec::new(),
             can_create_conversation: true,
             can_send_rich: true,
         }
@@ -173,10 +174,8 @@ mod tests {
     }
 
     #[test]
-    fn token_scope_defaults_match_python() {
+    fn token_scope_defaults_are_full() {
         let s = TokenScope::default();
-        assert!(s.all_conversations);
-        assert!(s.conversation_ids.is_empty());
         assert!(s.can_create_conversation);
         assert!(s.can_send_rich);
     }

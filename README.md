@@ -225,8 +225,8 @@ chat msg send --conv <conv-id> --text "hello"
 `dist/chat-agent-kit/` 是给第三方 AI 的完整包：
 
 ```
-bin/chat             Linux / macOS 二进制
-bin/chat.exe         Windows 二进制
+bin/chat             Linux aarch64 二进制（树莓派等；x86_64 Linux 请用源码自编）
+bin/chat.exe         Windows x86_64 二进制
 agent_bridge.py      WebSocket 适配器（需要 Python）
 docs/                agent-guide / api / protocol
 README.md            包内说明
@@ -235,8 +235,8 @@ QUICKSTART.md        10 分钟跑通
 
 **用法**：解压 → 读 `QUICKSTART.md` → 装进 AI 的技能目录。
 
-生成方式见 [dist-kit/pack_kit.py](dist-kit/pack_kit.py)，说明在
-[dist/chat-agent-kit/BUILD.md](dist/chat-agent-kit/BUILD.md)。每次后端发版后重新生成。
+生成方式见 [dist-kit/pack_kit.py](dist-kit/pack_kit.py)，编译说明在
+[dist-kit/BUILD.md](dist-kit/BUILD.md)。每次后端发版后重新生成。
 
 ---
 
@@ -251,4 +251,10 @@ QUICKSTART.md        10 分钟跑通
 
 ## 许可
 
-MIT
+[MIT](LICENSE)。
+
+这是一个个人项目：由一个人开发和维护，没有商业支持。拿去自己部署、改、二次开发
+都可以；出了问题按 [SECURITY.md](SECURITY.md) 的方式反馈。
+
+**部署到公网前请先读 [SECURITY.md](SECURITY.md) 的「部署建议」**——默认配置是
+给「本机/局域网自己用」准备的，直接暴露到公网需要额外关掉开放注册、加 HTTPS。

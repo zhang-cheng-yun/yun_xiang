@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.EmptyState
+import com.example.chatapp.ui.common.LoadingBox
 import com.example.chatapp.ui.common.UserAvatar
 
 /**
@@ -218,26 +220,14 @@ fun CreateGroupScreen(
 
             when {
                 state.loading && state.friends.isEmpty() -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    LoadingBox()
                 }
 
                 state.friends.isEmpty() -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(32.dp),
-                        ) {
-                            Text("还没有好友", style = MaterialTheme.typography.titleSmall)
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "建群要从好友里选人。先去「好友」页加几个人。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    EmptyState(
+                        title = "还没有好友",
+                        subtitle = "建群要从好友里选人。先去「好友」页加几个人。",
+                    )
                 }
 
                 else -> {

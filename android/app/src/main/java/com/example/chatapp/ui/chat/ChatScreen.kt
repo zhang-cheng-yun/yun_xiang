@@ -72,6 +72,7 @@ import coil.compose.AsyncImage
 import com.example.chatapp.data.BaseUrl
 import com.example.chatapp.data.model.ChatMessageView
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.ErrorRetry
 import com.example.chatapp.ui.common.UserAvatar
 import com.example.chatapp.ui.rich.RichMessageView
 import kotlinx.coroutines.Dispatchers
@@ -352,18 +353,10 @@ fun ChatScreen(
                 }
 
                 state.error != null && state.messages.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            state.error!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = vm::loadHistory) { Text("重试") }
-                    }
+                    ErrorRetry(
+                        message = state.error!!,
+                        onRetry = vm::loadHistory,
+                    )
                 }
 
                 state.messages.isEmpty() -> {

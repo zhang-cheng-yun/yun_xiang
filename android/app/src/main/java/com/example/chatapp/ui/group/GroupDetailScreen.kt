@@ -46,6 +46,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.common.ErrorRetry
+import com.example.chatapp.ui.common.LoadingBox
 import com.example.chatapp.ui.common.MessageDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,19 +193,13 @@ fun GroupDetailScreen(
                 .padding(padding),
         ) {
             when {
-                state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                state.loading -> LoadingBox()
 
                 state.error != null -> {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(state.error!!, color = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { vm.load() }) { Text("重试") }
-                    }
+                    ErrorRetry(
+                        message = state.error!!,
+                        onRetry = { vm.load() },
+                    )
                 }
 
                 else -> {

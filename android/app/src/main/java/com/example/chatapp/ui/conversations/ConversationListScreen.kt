@@ -61,6 +61,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.ConversationSummary
 import com.example.chatapp.data.model.User
 import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.common.EmptyState
+import com.example.chatapp.ui.common.ErrorRetry
+import com.example.chatapp.ui.common.LoadingBox
 import com.example.chatapp.ui.common.MessageDialog
 import com.example.chatapp.ui.common.UserAvatar
 
@@ -145,43 +148,21 @@ fun ConversationListScreen(
         ) {
             when {
                 state.initialLoading -> {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    LoadingBox()
                 }
 
                 state.error != null && state.conversations.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = state.error!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(onClick = { vm.refresh(initial = true) }) {
-                            Text("重试")
-                        }
-                    }
+                    ErrorRetry(
+                        message = state.error!!,
+                        onRetry = { vm.refresh(initial = true) },
+                    )
                 }
 
                 state.conversations.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            "还没有任何会话",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "点右上角「+」建一个群，或者让朋友拉你进群",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    EmptyState(
+                        title = "还没有任何会话",
+                        subtitle = "点右上角「+」建一个群，或者让朋友拉你进群",
+                    )
                 }
 
                 else -> {

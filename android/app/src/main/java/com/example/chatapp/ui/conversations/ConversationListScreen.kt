@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.ConversationSummary
 import com.example.chatapp.data.model.User
+import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.common.MessageDialog
 import com.example.chatapp.ui.common.UserAvatar
 
 /**
@@ -204,12 +206,9 @@ fun ConversationListScreen(
     // ---------- 删除确认 ----------
     pendingDelete?.let { target ->
         val isDissolvedGroup = target.dissolved
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = {
-                Text(if (isDissolvedGroup) "删除这个群？" else "删除聊天记录？")
-            },
-            text = {
+        ConfirmDialog(
+            title = if (isDissolvedGroup) "删除这个群？" else "删除聊天记录？",
+            body = {
                 Column {
                     if (isDissolvedGroup) {
                         Text("「${target.displayTitle}」已经解散，删了就不会再出现了。")
@@ -225,33 +224,27 @@ fun ConversationListScreen(
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val id = target.id
-                    pendingDelete = null
-                    if (isDissolvedGroup) {
-                        vm.deleteConversation(id, currentOnError)
-                    } else {
-                        vm.deleteMessages(id, currentOnError)
-                    }
-                }) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+            confirmText = "删除",
+            danger = true,
+            onConfirm = {
+                val id = target.id
+                pendingDelete = null
+                if (isDissolvedGroup) {
+                    vm.deleteConversation(id, currentOnError)
+                } else {
+                    vm.deleteMessages(id, currentOnError)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
-            },
+            onDismiss = { pendingDelete = null },
         )
     }
 
     deleteError?.let { msg ->
-        AlertDialog(
-            onDismissRequest = { deleteError = null },
-            title = { Text("删除失败") },
-            text = { Text(msg) },
-            confirmButton = {
-                TextButton(onClick = { deleteError = null }) { Text("好") }
-            },
+        MessageDialog(
+            title = "删除失败",
+            text = msg,
+            onDismiss = { deleteError = null },
+            confirmText = "好",
         )
     }
 }

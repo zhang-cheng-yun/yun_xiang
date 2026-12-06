@@ -96,6 +96,17 @@ class ChatSocket(
     @Volatile
     private var online = false
 
+    /**
+     * 最后一次收到服务端任何消息的时间。
+     *
+     * 心跳用它判断连接是不是「半开」：移动网络切换、NAT 悄悄丢包时，TCP
+     * 写得出但收不到，`readTimeout = 0` 又不会报超时，`onFailure` 也就
+     * 永远不触发。没有这个时间戳的话，客户端会一直显示「已连接」却什么
+     * 都收不到。
+     */
+    @Volatile
+    private var lastSeenAt = 0L
+
     /** 开始连接。重复调用无副作用。 */
     fun connect() {
         if (socket != null) return
@@ -182,6 +193,7 @@ class ChatSocket(
                     Log.i(TAG, "认证通过")
                     attempt = 0
                     online = true
+                    lastSeenAt = System.currentTimeMillis()
                     onStatus(SocketStatus.Online)
                     startHeartbeat()
                 }
@@ -195,13 +207,22 @@ class ChatSocket(
                         closedByUser = true
                         onStatus(SocketStatus.AuthFailed)
                     } else {
+                        // 其它错误：连接本身可能还好，但状态已经不可信。
+                        // 关掉它，让 onClosed 走正常的重连退避——之前这里只把
+                        // online 置 false、既不关也不重连，客户端会一直以为
+                        // 「未连接」却占着这条死连接。
                         onStatus(SocketStatus.Offline)
+                        socket?.close(1000, "server error")
                     }
                 }
 
-                "pong" -> Unit // 心跳回应，忽略
+                "pong" -> lastSeenAt = System.currentTimeMillis()
 
-                else -> onEvent(payload)
+                else -> {
+                    // 任何一条服务端消息都说明链路还活着
+                    lastSeenAt = System.currentTimeMillis()
+                    onEvent(payload)
+                }
             }
         }
 
@@ -247,12 +268,23 @@ class ChatSocket(
 
     private fun startHeartbeat() {
         heartbeatJob?.cancel()
+        lastSeenAt = System.currentTimeMillis()
         heartbeatJob = scope.launch {
             while (isActive) {
                 delay(HEARTBEAT_MS)
-                if (online) {
-                    socket?.send("""{"type":"ping"}""")
+                if (!online) continue
+
+                // 看门狗：连续 3 个心跳周期一条服务端消息都没收到，就判定
+                // 这条连接已经半开。主动关掉它，onClosed 会走正常的重连退避；
+                // 不判的话客户端永远等不到 onFailure。
+                val silentFor = System.currentTimeMillis() - lastSeenAt
+                if (silentFor > HEARTBEAT_MS * 3) {
+                    Log.w(TAG, "心跳超时：${silentFor}ms 没收到任何消息，重连")
+                    socket?.close(1000, "heartbeat timeout")
+                    return@launch
                 }
+
+                socket?.send("""{"type":"ping"}""")
             }
         }
     }

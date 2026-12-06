@@ -105,6 +105,8 @@ class ChatViewModel(
     private val me: User,
     private val api: ChatApi,
     private val events: SharedFlow<JsonObject>,
+    /** 重连成功的通知，收到后补拉一次历史。 */
+    private val resync: SharedFlow<Unit>,
     private val onAuthFailed: () -> Unit,
 ) : ViewModel() {
 
@@ -196,7 +198,11 @@ class ChatViewModel(
     private fun ensureObserving() {
         if (eventsJob?.isActive == true) return
         eventsJob = viewModelScope.launch {
-            events.collect { event -> handleEvent(event) }
+            launch { events.collect { event -> handleEvent(event) } }
+            launch {
+                // 重连成功：断线期间的消息服务端不会补发，自己拉一次
+                resync.collect { loadHistory() }
+            }
         }
     }
 
@@ -538,21 +544,38 @@ class ChatViewModel(
 
                 if (real != null) reportReadIfNeeded(listOf(real))
             } catch (e: Exception) {
-                // 发送失败：把内容放回输入框，并移除临时消息
+                // 发送失败。但「HTTP 失败」不等于「消息没发出去」：服务端可能
+                // 已经落库并广播成功，只是响应超时 / 连接被掐。那种情况下
+                // WS 推送会先到，列表里已经有一条同内容的真实消息了。
+                //
+                // 这时再把文字塞回输入框，用户会以为没发出去、点一次重发，
+                // 对方就收到两遍。所以先确认「服务端是不是其实已经收到了」。
                 _state.update { current ->
-                    current.copy(
-                        sending = false,
-                        input = text,
-                        messages = current.messages.filterNot { it.id == tempId },
-                        error = when (e) {
-                            is ApiException -> if (e.isAuthError) {
-                                onAuthFailed()
-                                "登录已过期"
-                            } else e.displayMessage()
-                            is NetworkException -> "发送失败：${e.message}"
-                            else -> e.message ?: "发送失败"
-                        },
-                    )
+                    val delivered = current.messages.any {
+                        !it.id.startsWith("local-") &&
+                            it.senderId == me.id &&
+                            it.text == text
+                    }
+                    if (delivered) {
+                        current.copy(
+                            sending = false,
+                            messages = current.messages.filterNot { it.id == tempId },
+                        )
+                    } else {
+                        current.copy(
+                            sending = false,
+                            input = text,
+                            messages = current.messages.filterNot { it.id == tempId },
+                            error = when (e) {
+                                is ApiException -> if (e.isAuthError) {
+                                    onAuthFailed()
+                                    "登录已过期"
+                                } else e.displayMessage()
+                                is NetworkException -> "发送失败：${e.message}"
+                                else -> e.message ?: "发送失败"
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -568,9 +591,28 @@ class ChatViewModel(
 
     private fun onIncomingMessage(message: ChatMessageView) {
         _state.update { current ->
-            // 按 id 去重：自己发的消息，服务端推送会和本地乐观插入重复
+            // 按 id 去重
             if (current.messages.any { it.id == message.id }) return@update current
-            current.copy(messages = current.messages + message)
+
+            // 自己发的消息：WS 推送可能比 HTTP 响应先到。这时列表里有一条
+            // 同内容的本地「发送中」消息（id 是 local-<毫秒>，永远不会等于
+            // 服务端的 ULID）。直接追加的话，同一句话会显示两遍，直到 HTTP
+            // 响应回来才删掉那条临时的。
+            //
+            // 用「同发送者 + 同文本」认领它：一条消息刚发出时，内容和发送时间
+            // 都还没来得及变，这个匹配足够准。
+            val pending = current.messages.firstOrNull {
+                it.id.startsWith("local-") &&
+                    it.senderId == message.senderId &&
+                    it.text == message.text
+            }
+            val withoutPending = if (pending == null) {
+                current.messages
+            } else {
+                current.messages.filterNot { it.id == pending.id }
+            }
+
+            current.copy(messages = withoutPending + message)
         }
         reportReadIfNeeded(listOf(message))
         // 收到新消息时清掉「正在输入」

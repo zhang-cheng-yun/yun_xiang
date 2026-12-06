@@ -89,6 +89,18 @@ class AppViewModel(
     private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 64)
     val events: SharedFlow<JsonObject> = _events.asSharedFlow()
 
+    /**
+     * 「连接刚从断开变回在线」的通知。
+     *
+     * 断线期间的消息服务端不会补发（它只推给当时在线的连接）。所以重连成功
+     * 之后，打开着的聊天页必须自己再拉一次历史，否则那段时间的消息永远不见。
+     *
+     * 之前 `ChatSocket` 的注释写「这一步由 ChatRepository 负责」，但仓库里
+     * 根本没有这个类——没人补拉。
+     */
+    private val _resync = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val resync: SharedFlow<Unit> = _resync.asSharedFlow()
+
     private var socket: ChatSocket? = null
 
     /**
@@ -266,7 +278,14 @@ class AppViewModel(
         val newSocket = ChatSocket(
             session = session,
             scope = viewModelScope,
-            onStatus = { status -> _socketStatus.value = status },
+            onStatus = { status ->
+                val wasOnline = _socketStatus.value == SocketStatus.Online
+                _socketStatus.value = status
+                // 从「不在线」变成「在线」= 刚刚重连成功，通知界面补拉历史
+                if (status == SocketStatus.Online && !wasOnline) {
+                    _resync.tryEmit(Unit)
+                }
+            },
             onEvent = { event ->
                 // tryEmit 不阻塞：如果缓冲区满（界面处理不过来），丢一条。
                 // 丢一条推送不是灾难——客户端重连后会拉历史补齐。

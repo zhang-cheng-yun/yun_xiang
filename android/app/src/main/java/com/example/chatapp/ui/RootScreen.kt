@@ -429,6 +429,7 @@ private fun ChatRoute(
                 me = me,
                 api = AppGraph.api,
                 events = appVm.events,
+                resync = appVm.resync,
                 onAuthFailed = onAuthFailed,
             )
         },

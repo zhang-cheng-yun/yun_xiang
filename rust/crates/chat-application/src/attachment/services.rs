@@ -43,61 +43,17 @@ impl UploadImage {
     ) -> Result<StoredFile> {
         let checked_type = validate_image(filename, content_type, head, size, &self.limits)?;
 
-        // 文件名只保留末尾一段，防止客户端塞进路径分隔符。
-        let safe_name = sanitize_filename(filename);
+        // 文件名清洗只保留一份实现（domain 的 filename 模块）：去控制字符、
+        // 去路径分隔符、去引号分号、折叠空白、按字符截断。
+        //
+        // 接入层在调用本用例之前已经清洗过一次，这里再调一次是幂等的
+        // （清洗后的名字不含任何会被清洗掉的字符），留着是为了防止将来
+        // 有新调用方绕过接入层直接传原始文件名。
+        let safe_name = chat_domain::attachment::filename::sanitize_filename(filename);
         let file_id = self.ids.generate();
 
         self.store
             .put_from_path(&safe_name, &checked_type, source, size, actor_id, &file_id)
             .await
-    }
-}
-
-/// 只保留文件名的最后一段，并限制长度。
-///
-/// `../../etc/passwd` → `passwd`；`a\b\c.png` → `c.png`。
-pub fn sanitize_filename(filename: &str) -> String {
-    let last = filename
-        .replace('\\', "/")
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .to_string();
-
-    // 字符数截断，不是字节（避免切坏中文）
-    let trimmed: String = last.chars().take(120).collect();
-    if trimmed.is_empty() {
-        "image".to_string()
-    } else {
-        trimmed
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strips_path_segments() {
-        assert_eq!(sanitize_filename("../../etc/passwd"), "passwd");
-        assert_eq!(sanitize_filename("a\\b\\c.png"), "c.png");
-        assert_eq!(sanitize_filename("a/b/c.png"), "c.png");
-        assert_eq!(sanitize_filename("plain.png"), "plain.png");
-    }
-
-    #[test]
-    fn empty_becomes_image() {
-        assert_eq!(sanitize_filename(""), "image");
-        assert_eq!(sanitize_filename("/"), "image");
-        assert_eq!(sanitize_filename("a/"), "image");
-    }
-
-    #[test]
-    fn truncates_by_chars_not_bytes() {
-        let long = "中".repeat(200);
-        let out = sanitize_filename(&long);
-        assert_eq!(out.chars().count(), 120);
-        // 每个汉字 3 字节，120 个 = 360 字节。按字节截断会切坏字符。
-        assert_eq!(out.len(), 360);
     }
 }

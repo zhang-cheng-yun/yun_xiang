@@ -5,7 +5,7 @@
 | 批次 | 状态 | 结果 |
 |---|---|---|
 | 第 1 批：零风险删除 | **已完成** | Rust 净减约 240 行 + 12 条依赖 + 1 表 2 列；Android 减 521 行 + 1 个依赖 |
-| 第 2 批：收敛重复 | 待做 | R1 权限前置、R2 `as_str`、R3 序列化、R7 构造器、R8 文件名/魔数 |
+| 第 2 批：收敛重复 | 进行中 | 已完成 R2 `as_str`（17 处）、R3 序列化复用、R7 构造器、R8 文件名；R1 权限前置只做了 5/15（`can_read` 那 5 处），`can_xxx` 的 10 处待做；R8 的 CLI 图片魔数**不做**（见下） |
 | 第 3 批：Android 组件化 | 待做 | R4 `runApi`、R5 对话框、R6 状态块 |
 | 第 4 批：结构简化 | **暂不做** | 需先补「换实现」测试，否则删完无法证明那层有过价值 |
 
@@ -132,11 +132,30 @@ Android 仓库 `424df50`（511 行死文件 + navigation 依赖）。
 X1–X6、X9–X13。全部有「生产 0 引用」证据，编译器可验证。
 **收益**：Rust 约 200 行 + 12 条依赖 + 1 表 2 列；Android 511 行 + 2 个死函数 + 1 个死依赖。
 
-### 第 2 批：收敛重复（Rust，约 2 人日）
+### 第 2 批：收敛重复（Rust）
 
-R1 权限前置、R2 枚举 `as_str`、R3 序列化、R7 构造器、R8 文件名/魔数。
-**收益**：约 270 行，且消掉三处「同一份数据两种形状」的不一致。
-**风险**：低。R1 要注意别把 `can_read`（含已退出成员）误换成「活跃成员」语义——那是行为变更。
+**已完成**：
+
+| 项 | 提交 | 结果 |
+|---|---|---|
+| R1 权限前置（`can_read` 那 5 处） | `448f43d` | 改成调 `require_membership`，错误文案从 5 份变 1 份 |
+| R2 枚举 → 字符串 | `ac840d0` | 17 处改 `as_str()`；给 `ConversationKind`/`Visibility`/`HistoryVisibility` 补了 `as_str` |
+| R3 序列化复用 | `4e780ac` | `friend.request_received` 不再手抄字段；`prepare` 复用 `rich_to_json`（顺带补上漏掉的 `extra`） |
+| R7 构造器 | `fe3c5df` | `Conversation::new_group/new_direct`、`Membership::active`，替换 2 + 7 处字面量 |
+| R8 文件名清洗 | `e9cab22` | 删掉 application 那份实现（规则和 domain 版冲突），统一调 domain |
+
+**未做（有意）**：
+
+- **R1 剩下的 10 处 `can_xxx`**：每处要带上自己的错误码和文案
+  （`conv.cannot_invite` / `cannot_kick` / `cannot_dissolve` / `cannot_rename` /
+  `cannot_set_role` / `cannot_send`），收敛函数的参数会比原来那段代码还长
+  （实测帮手的签名是 6 个参数），净省行数为负。**结论：这 10 处保持原样，
+  只把「同一句文案写两遍」的地方留给下一轮清理。**
+- **R8 的 CLI 图片魔数**：CLI 判断图片类型用的是自己的 18 行魔数表。复用它需要
+  给 CLI 重新加回 `chat-domain` 依赖——那会把整个领域层（含 ammonia、argon2）
+  编进一个只发 HTTP 请求的客户端二进制。**结论：保留 CLI 自己那份，
+  它只做「按字节猜 Content-Type」，和领域层的「校验声明类型与字节是否一致」
+  是两件事，不算重复。**
 
 ### 第 3 批：Android 组件化（约 3 人日）
 

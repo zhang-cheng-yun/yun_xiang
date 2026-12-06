@@ -10,6 +10,7 @@ import com.example.chatapp.data.model.parseFriendList
 import com.example.chatapp.data.model.parseFriendRequests
 import com.example.chatapp.data.remote.ApiException
 import com.example.chatapp.data.remote.ChatApi
+import com.example.chatapp.data.remote.runApi
 import com.example.chatapp.data.remote.NetworkException
 import com.example.chatapp.data.remote.str
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,27 +62,21 @@ class FriendsViewModel(
         _state.update { it.copy(loading = true, error = null) }
 
         viewModelScope.launch {
-            try {
-                val friendsResp = api.friends()
-                val incomingResp = api.incomingRequests()
-                val outgoingResp = api.outgoingRequests()
+            val (friendsResp, incomingResp, outgoingResp) = runApi(
+                onError = { msg -> _state.update { it.copy(loading = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) {
+                Triple(api.friends(), api.incomingRequests(), api.outgoingRequests())
+            } ?: return@launch
 
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        friends = parseFriendList(friendsResp),
-                        incoming = parseFriendRequests(incomingResp),
-                        outgoing = parseFriendRequests(outgoingResp),
-                        error = null,
-                    )
-                }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(loading = false, error = "连不上服务器：${e.message}") }
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
-                else _state.update { it.copy(loading = false, error = e.displayMessage()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "未知错误") }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    friends = parseFriendList(friendsResp),
+                    incoming = parseFriendRequests(incomingResp),
+                    outgoing = parseFriendRequests(outgoingResp),
+                    error = null,
+                )
             }
         }
     }
@@ -100,38 +95,25 @@ class FriendsViewModel(
         }
 
         viewModelScope.launch {
-            try {
-                // 先把 @handle 换成 user_id
-                val found = api.findUser(trimmed)
-                val userId = found.let { com.example.chatapp.data.remote.objOf(it["user"]) }
-                    ?.str("id")
+            val toastOnError: (String) -> Unit = { msg -> _state.update { it.copy(toast = msg) } }
 
-                if (userId.isNullOrEmpty()) {
-                    _state.update { it.copy(toast = "找不到这个用户") }
-                    return@launch
-                }
+            // 先把 @handle 换成 user_id
+            val found = runApi(onError = toastOnError, onAuthFailed = onAuthFailed) {
+                api.findUser(trimmed)
+            } ?: return@launch
 
-                api.sendFriendRequest(userId, message?.trim()?.ifEmpty { null })
-                _state.update { it.copy(toast = "申请已发送") }
-                load()
-            } catch (e: ApiException) {
-                _state.update {
-                    it.copy(
-                        toast = when (e.code) {
-                            "user.not_found" -> "找不到这个用户，确认对方已经注册"
-                            "user.handle_needs_at" -> "用户名要以 @ 开头"
-                            "friend.already_friends" -> "你们已经是好友了"
-                            "friend.request_exists" -> "已经发过申请了，等对方处理"
-                            "friend.cannot_self" -> "不能加自己为好友"
-                            else -> e.displayMessage()
-                        },
-                    )
-                }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(toast = "发送失败：${e.message}") }
-            } catch (e: Exception) {
-                _state.update { it.copy(toast = e.message ?: "发送失败") }
+            val userId = com.example.chatapp.data.remote.objOf(found["user"])?.str("id")
+            if (userId.isNullOrEmpty()) {
+                _state.update { it.copy(toast = "找不到这个用户") }
+                return@launch
             }
+
+            runApi(onError = toastOnError, onAuthFailed = onAuthFailed) {
+                api.sendFriendRequest(userId, message?.trim()?.ifEmpty { null })
+            } ?: return@launch
+
+            _state.update { it.copy(toast = "申请已发送") }
+            load()
         }
     }
 
@@ -145,37 +127,28 @@ class FriendsViewModel(
         _state.update { it.copy(busyRequestId = requestId) }
 
         viewModelScope.launch {
-            try {
-                action(requestId)
-                _state.update { it.copy(busyRequestId = null) }
-                load()
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                } else {
-                    _state.update {
-                        it.copy(busyRequestId = null, toast = e.displayMessage())
-                    }
-                }
-            } catch (e: Exception) {
-                _state.update { it.copy(busyRequestId = null, toast = e.message ?: "操作失败") }
-            }
+            runApi(
+                onError = { msg ->
+                    _state.update { it.copy(busyRequestId = null, toast = msg) }
+                },
+                onAuthFailed = onAuthFailed,
+            ) { action(requestId) } ?: return@launch
+
+            _state.update { it.copy(busyRequestId = null) }
+            load()
         }
     }
 
     /** 删好友。 */
     fun removeFriend(userId: String) {
         viewModelScope.launch {
-            try {
-                api.removeFriend(userId)
-                _state.update { it.copy(toast = "已删除好友") }
-                load()
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
-                else _state.update { it.copy(toast = e.displayMessage()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(toast = e.message ?: "删除失败") }
-            }
+            runApi(
+                onError = { msg -> _state.update { it.copy(toast = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.removeFriend(userId) } ?: return@launch
+
+            _state.update { it.copy(toast = "已删除好友") }
+            load()
         }
     }
 
@@ -191,64 +164,50 @@ class FriendsViewModel(
         _state.update { it.copy(openingFriendId = friend.user.id) }
 
         viewModelScope.launch {
-            try {
-                val response = api.createConversation(
+            val response = runApi(
+                onError = { msg ->
+                    _state.update { it.copy(openingFriendId = null, toast = msg) }
+                },
+                onAuthFailed = onAuthFailed,
+            ) {
+                api.createConversation(
                     kind = "direct",
                     title = null,
                     memberIds = listOf(friend.user.id),
                 )
-                // 响应是 {conversation: {...}}，字段比列表项少：
-                // 没有 display_title / peer / last_message / unread_count。
-                // 所以解析出来之后要用好友信息补齐，否则聊天界面标题会显示「会话」。
-                val parsed = parseConversationSummary(response)
-                val summary = parsed?.copy(
+            } ?: return@launch
+
+            // 响应是 {conversation: {...}}，字段比列表项少：
+            // 没有 display_title / peer / last_message / unread_count。
+            // 所以解析出来之后要用好友信息补齐，否则聊天界面标题会显示「会话」。
+            val parsed = parseConversationSummary(response)
+            val summary = parsed?.copy(
+                displayTitle = friend.user.displayName,
+                peer = friend.user,
+            ) ?: run {
+                // 兜底：响应里连 conversation 都没有
+                val conv = com.example.chatapp.data.remote.objOf(response["conversation"])
+                val id = conv?.str("id")
+                if (id == null) null
+                else ConversationSummary(
+                    id = id,
+                    kind = "direct",
+                    title = null,
                     displayTitle = friend.user.displayName,
                     peer = friend.user,
-                ) ?: run {
-                    // 兜底：响应里连 conversation 都没有
-                    val conv = com.example.chatapp.data.remote.objOf(response["conversation"])
-                    val id = conv?.str("id")
-                    if (id == null) null
-                    else ConversationSummary(
-                        id = id,
-                        kind = "direct",
-                        title = null,
-                        displayTitle = friend.user.displayName,
-                        peer = friend.user,
-                        lastMessageText = null,
-                        lastMessageSeq = 0L,
-                        unreadCount = 0,
-                        myRole = "member",
-                    )
-                }
+                    lastMessageText = null,
+                    lastMessageSeq = 0L,
+                    unreadCount = 0,
+                    myRole = "member",
+                )
+            }
 
-                _state.update { it.copy(openingFriendId = null) }
+            _state.update { it.copy(openingFriendId = null) }
 
-                if (summary != null) {
-                    onOpenConversation?.invoke(summary)
-                } else {
-                    _state.update { it.copy(toast = "建会话成功但响应格式不对") }
-                }
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                } else {
-                    _state.update {
-                        it.copy(
-                            openingFriendId = null,
-                            toast = when (e.code) {
-                                "friend.required" -> "你们还不是好友，先发申请"
-                                else -> e.displayMessage()
-                            },
-                        )
-                    }
-                }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(openingFriendId = null, toast = "建会话失败：${e.message}") }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(openingFriendId = null, toast = e.message ?: "建会话失败")
-                }
+            if (summary != null) {
+                onOpenConversation?.invoke(summary)
+            } else {
+                _state.update { it.copy(toast = "建会话成功但响应格式不对") }
             }
         }
     }

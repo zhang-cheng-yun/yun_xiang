@@ -54,6 +54,12 @@ fun ApiException.friendly(): String = when (code) {
     "conv.owner_must_transfer" -> "群主退群前必须先把群主转给别人"
     "conv.dissolved" -> "这个群已经被解散了"
 
+    // ---- 好友 ----
+    "friend.already_friends" -> "你们已经是好友了"
+    "friend.request_exists" -> "已经发过申请了，等对方处理"
+    "friend.cannot_self" -> "不能加自己为好友"
+    "friend.required" -> "你们还不是好友，先发申请"
+
     // ---- 偏好 ----
     "pref.grant_target_not_agent" -> "只能授权给 agent，不能授权给人的账号"
 

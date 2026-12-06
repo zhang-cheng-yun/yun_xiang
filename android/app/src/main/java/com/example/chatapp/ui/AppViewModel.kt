@@ -250,7 +250,19 @@ class AppViewModel(
     // ------------------------------------------------------------------
 
     private fun connectSocket() {
-        if (socket != null) return
+        // 已经连上就什么都不做。
+        if (socket != null && _socketStatus.value == SocketStatus.Online) return
+
+        // 其它情况一律「丢掉旧的、重建一条」。
+        //
+        // 为什么不能只判断 `socket != null`：认证失败（比如 App 启动时还没有
+        // token、或者 token 过期）之后，`ChatSocket` 内部会把 `closedByUser`
+        // 置成 true，那条连接不会自己重连；而 `socket` 字段仍然非空。用户随后
+        // 登录，走到这里就会被旧的判断挡掉，结果**登录之后一直没有实时消息**，
+        // 只有杀掉进程重启（`socket` 字段随进程清空）才恢复。
+        socket?.disconnect()
+        socket = null
+
         val newSocket = ChatSocket(
             session = session,
             scope = viewModelScope,

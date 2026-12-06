@@ -162,6 +162,22 @@ cd rust
 cargo test          # 330 个测试函数
 ```
 
+**有一个例外**：`chat-store-sqlite` 的 `cross_implementation` 测试要读
+`rust/tests/fixtures/python-created.db`——那是「Python 写、Rust 读」的交叉验证
+数据，由脚本生成，**不在版本库里**（也不该在，是二进制数据库）。
+
+新克隆的仓库直接跑 `cargo test` 会看到这一组失败，提示很清楚。要跑通就先：
+
+```bash
+cd server && python scripts/make_fixture.py   # 需要 Python 3.9+ 和项目依赖
+```
+
+不关心「和旧 Python 实现逐字节兼容」的话，跳过这一组也可以：
+
+```bash
+cargo test --workspace -- --skip cross_implementation
+```
+
 ### Android
 
 Android 工程**不在这个仓库里**，单独一份（目录你定）：`<你的 Android 工程目录>`。

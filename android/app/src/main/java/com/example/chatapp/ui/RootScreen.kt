@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -176,12 +177,22 @@ fun RootScreen() {
 
 @Composable
 private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
-    var tab by remember { mutableStateOf(Tab.Conversations) }
+    // 旋转屏幕 / 切深色都会重建 Activity，`remember` 存的东西全丢：
+    // 正在聊的会话被关掉、回到底部列表。`rememberSaveable` 走 Bundle，
+    // 能扛住重建。
+    var tab by rememberSaveable { mutableStateOf(Tab.Conversations) }
     var openConversation by remember { mutableStateOf<ConversationSummary?>(null) }
+    /**
+     * 正在看的会话 id。
+     *
+     * `ConversationSummary` 不是 Parcelable，存不进 Bundle，所以额外存 id：
+     * 重建后等会话列表加载完，再按 id 把对象找回来（见下面的 LaunchedEffect）。
+     */
+    var openConversationId by rememberSaveable { mutableStateOf<String?>(null) }
     /** 是否在建群页。和 openConversation 一样是全屏页面。 */
-    var showCreateGroup by remember { mutableStateOf(false) }
+    var showCreateGroup by rememberSaveable { mutableStateOf(false) }
     /** 是否在群详情页。从聊天顶栏进入，盖在聊天页上面。 */
-    var showGroupDetail by remember { mutableStateOf(false) }
+    var showGroupDetail by rememberSaveable { mutableStateOf(false) }
 
     val onAuthFailed = remember(appVm) { { appVm.onAuthFailed() } }
     val socketStatus by appVm.socketStatus.collectAsStateWithLifecycle()
@@ -194,6 +205,20 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
         conversationsVm.onAuthFailed = onAuthFailed
     }
 
+    // 重建之后把「刚才在看的会话」找回来。
+    //
+    // 只存了 id（对象存不进 Bundle）。列表还没加载完时这里会拿到空列表，
+    // 等列表到了 LaunchedEffect 会因为 key 变化再跑一次。
+    val conversationsState by conversationsVm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(openConversationId, conversationsState.conversations) {
+        if (openConversation == null) {
+            val id = openConversationId ?: return@LaunchedEffect
+            conversationsState.conversations.firstOrNull { it.id == id }?.let {
+                openConversation = it
+            }
+        }
+    }
+
     val friendsVm: FriendsViewModel = viewModel(
         key = "friends",
         factory = simpleFactory { FriendsViewModel(AppGraph.api, onAuthFailed) },
@@ -202,6 +227,7 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
     // 好友页建好私聊后跳到聊天
     val openConv by rememberUpdatedState<(ConversationSummary) -> Unit> { conv ->
         openConversation = conv
+        openConversationId = conv.id
     }
     LaunchedEffect(friendsVm, openConv) {
         friendsVm.onOpenConversation = openConv
@@ -245,6 +271,7 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
                     // 退群或解散后不能再留在聊天页
                     showGroupDetail = false
                     openConversation = null
+                    openConversationId = null
                     conversationsVm.refresh()
                 },
             )
@@ -259,6 +286,7 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
             onAuthFailed = onAuthFailed,
             onBack = {
                 openConversation = null
+                openConversationId = null
                 conversationsVm.refresh()
             },
             onOpenGroupDetail = if (current.isGroup) {
@@ -287,6 +315,7 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
             onCreated = { id, title ->
                 showCreateGroup = false
                 conversationsVm.refresh()
+                openConversationId = id
                 // 构造一个最小 summary。刚建的群没有历史消息、未读为 0、
                 // 自己是 owner——这些字段不影响聊天界面，进群后会拉到真的数据。
                 openConversation = ConversationSummary(
@@ -315,7 +344,10 @@ private fun LoggedInRoot(state: AppState.LoggedIn, appVm: AppViewModel) {
                     vm = conversationsVm,
                     me = state.user,
                     onLogout = { appVm.logout() },
-                    onOpenConversation = { openConversation = it },
+                    onOpenConversation = { conv ->
+                        openConversation = conv
+                        openConversationId = conv.id
+                    },
                     onCreateGroup = { showCreateGroup = true },
                 )
 

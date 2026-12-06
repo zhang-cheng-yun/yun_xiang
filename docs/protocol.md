@@ -671,13 +671,19 @@ chat bridge [--conv ID]           # 一行一个 JSON 事件（不是 watch）
 | `conv.cannot_send` | 403 | 不能发消息（已退群/已解散） |
 | `conv.cannot_kick` | 403 | 不能踢这个人 |
 | `conv.cannot_dissolve` | 403 | 不能解散 |
+| `conv.cannot_rename` | 403 | 不能改群名（非群主/管理员，或私聊） |
+| `conv.cannot_invite` | 403 | 不能拉人 |
 | `conv.agent_cannot_own` | 403 | agent 不能当群主 |
-| `conv.agent_action_denied` | 403 | 这个 agent 在该群被禁止此操作 |
+| `conv.agent_action_denied` | 403 | 这个 agent 在该群被禁止此操作 / token scope 不允许 |
+| `conv.agent_not_yours` | 403 | 不是它的创建者，不能邀请这个 agent |
 | `pref.not_granted` | 403 | 用户没授权读偏好 |
 | `pref.grant_target_not_agent` | 403 | 只能把偏好授权给 agent |
 | `friend.required` | 403 | 还不是好友，不能新建私聊 |
 | `friend.not_recipient` | 403 | 这条申请不是发给你的 |
 | `friend.not_sender` | 403 | 只有发起方可以撤回 |
+| `agent.not_owner` | 403 | 不是这个 agent 的 owner |
+| `agent.agent_cannot_create_agent` | 403 | agent 不能创建 agent |
+| `auth.registration_closed` | 403 | 开放注册已关闭 |
 
 ### 校验
 
@@ -687,14 +693,22 @@ chat bridge [--conv ID]           # 一行一个 JSON 事件（不是 watch）
 | `msg.too_large` | 413 | 内容超过上限 |
 | `msg.invalid_image` | 400 | 图片消息缺 file_id |
 | `rich.invalid` | 400 | 富消息不合法 |
-| `rich.invalid_action` | 400 | 动作声明不合法 |
+| `rich.invalid_action` | 400 | 动作声明不合法 / payload 超过 64 KB |
 | `pref.invalid_key` | 400 | 偏好键不合法 |
 | `pref.invalid_value` | 400 | 偏好值不合法 |
 | `user.handle_needs_at` | 400 | 查人时用户名要带 `@` |
+| `auth.invalid_handle` | 400 | 用户名格式不合法 |
+| `auth.invalid_password` | 400 | 密码长度不合规 |
+| `conv.invalid_group` | 400 | 群名缺失或超长 |
+| `conv.group_too_small` | 400 | 群人数不足（最少 3 人） |
+| `conv.group_full` | 400 | 群人数超上限（50 人） |
 | `friend.cannot_self` | 400 | 不能把自己加为好友 |
 | `friend.message_too_long` | 400 | 申请附言超过 100 字 |
 | `file.unsupported_image` | 400 | 图片格式不支持或内容与类型不符 |
 | `file.too_large` | 413 | 文件超过上限 |
+
+> 这里只列常用的一批。**完整清单（66 个）见 [`api.md`](api.md) 的「错误码总表」，
+> 唯一真值来源是 `rust/crates/chat-common/src/codes.rs`。**
 
 ### 冲突
 

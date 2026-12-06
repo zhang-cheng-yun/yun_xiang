@@ -2,7 +2,7 @@
 
 本文记录一次完整的项目审计：**方法、发现、修复、未修的设计取舍**。
 
-审计对象：后端 20,275 行 Rust（8 个 crate）+ Android 12,266 行 Kotlin。
+审计对象：后端 22,135 行 Rust（8 个 crate）+ Android 13,038 行 Kotlin。
 审计方式：**不是读代码猜测**，而是对运行中的服务实际发请求验证。
 
 ---
@@ -211,6 +211,12 @@ details 里只有用户自己提供的 id
 没有出现 sqlite / SELECT / /home/ / panicked / .rs: 之类的字样
 ```
 
+**2026-12 复查补记**：上面的结论只覆盖「客户端输入畸形」这一条路径。
+**存储层内部错误**当时是例外：`storage_error` 会把原始 SQLite 错误串放进
+`details.cause`，里面带表名和列名（如
+`UNIQUE constraint failed: conversations.direct_key`），而且状态码落到 400。
+已修：原始错误只进日志、`storage.` 前缀映射成 500、不再回显 `cause`。
+
 ### 认证：token 实现规范
 
 （见上文「token 是怎么生成的」）
@@ -321,7 +327,8 @@ rich_css_bytes   32 KB
 ```
 生成：32 字节 CSPRNG（getrandom），base64url 编码
 存储：sha256 哈希，不是明文
-过期：human token 有 expires_at（7 天），agent token 永不过期
+过期：human token 有 expires_at（默认 1 天，CHAT_TOKEN_TTL_SECONDS），
+      agent token 永不过期（agent 没有登录能力，过期即永久失联）
 注销：logout 后该 token 401 auth.token_invalid，其他 token 不受影响
 多次登录：每次生成不同 token（都有效，互不影响）
 ```

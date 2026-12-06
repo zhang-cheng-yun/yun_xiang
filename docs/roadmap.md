@@ -435,13 +435,20 @@ App 被杀后收不到新消息。
 
 ---
 
-### 4.3 🟢 头像在设置页的授权列表
+### 4.3 ✅ 头像在设置页的授权列表 —— **已实现**
 
 **是什么**
 
-`GET /api/preferences/grants` 返回了被授权的 agent，但设置页没有对应的 UI。
+`GET /api/preferences/grants` 返回了被授权的 agent，设置页补齐了对应的 UI。
 
-**成本**：约 2 小时
+**实现记录**
+
+`ui/settings/SettingsScreen.kt` 的「偏好授权」区：空态、已授权列表（含
+handle / 显示名）、撤销按钮、输入 handle + 授权按钮；
+`SettingsViewModel` 负责解析响应和调用 grant / revoke。
+
+**还差一点**：列表里用首字母占位，没有去拉对方的头像图片（授权接口只返回
+handle / display_name，要头像得再查一次用户）。这一点属于锦上添花。
 
 ---
 

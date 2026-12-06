@@ -131,7 +131,14 @@ class SettingsViewModel(
             } catch (e: Exception) {
                 "{}"
             }
-            _state.update { it.copy(valueText = text) }
+            // 只写回「还是当前这个键」的值。
+            //
+            // 弱网下快速点两个键时，A 的响应可能比 B 晚到：不判断的话，
+            // 文本框里会显示 A 的内容而标题是 B，再点保存就把 A 的配置
+            // 写进 B（B 的原配置被覆盖）。
+            _state.update { current ->
+                if (current.selectedKey == key) current.copy(valueText = text) else current
+            }
         }
     }
 

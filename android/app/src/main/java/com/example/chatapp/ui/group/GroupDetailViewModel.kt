@@ -243,6 +243,16 @@ class GroupDetailViewModel(
         }
     }
 
+    /**
+     * 界面已经处理完「退出 / 解散」并离开。
+     *
+     * 这两个标记是一次性的导航信号，不是状态。ViewModel 会被缓存，不清掉的话
+     * 下次进同一个群会立刻再次触发「弹回列表」。
+     */
+    fun acknowledgeExit() {
+        _state.update { it.copy(left = false, dissolved = false) }
+    }
+
     fun dissolve() {
         runAction {
             api.dissolveConversation(conversationId)

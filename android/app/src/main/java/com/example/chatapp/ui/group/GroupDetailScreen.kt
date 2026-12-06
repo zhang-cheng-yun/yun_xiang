@@ -115,6 +115,12 @@ fun GroupDetailScreen(
     // 退群或解散成功后退出这一页
     LaunchedEffect(state.left, state.dissolved) {
         if (state.left || state.dissolved) {
+            // 先把标记清掉再离开。
+            //
+            // ViewModel 按 key 缓存（groupDetail-<id>），不清的话下次点开同一个
+            // 群时，这个 LaunchedEffect 一进组合就满足条件：界面闪一下又被弹回
+            // 会话列表，群详情永远打不开。
+            vm.acknowledgeExit()
             onLeaveDone()
         }
     }

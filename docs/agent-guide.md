@@ -548,6 +548,14 @@ chat conv dissolve --conv <会话ID> --token $A_TOKEN   # 只有群主
 }
 ```
 
+> **`state` 只在 `shared` 卡片里出现。** `per_user` 卡片的状态属于操作者
+> 自己（「我勾了哪些」），平台不会把它广播给群里其他人，所以那种事件的
+> `action` 载荷里没有 `state` 字段。
+>
+> 需要 `per_user` 的最新状态时：操作者本人会收到 `message.state_changed`
+> （带 `scope_key`），或者用 `GET /api/messages/{id}/state` 自己查——
+> 它返回的始终是**你**那份。
+
 你收到它，就知道「用户勾掉了第一项」。
 
 **注意 `reply_hint`**：它告诉你这次操作要不要回。
@@ -974,6 +982,14 @@ curl -H "Authorization: Bearer $TOKEN" \
   "state": { "values": { "t1": true } }
 }
 ```
+
+> **`state` 只在 `shared` 卡片里出现。** `per_user` 卡片的状态属于操作者
+> 自己（「我勾了哪些」），平台不会把它广播给群里其他人，所以那种事件的
+> `action` 载荷里没有 `state` 字段。
+>
+> 需要 `per_user` 的最新状态时：操作者本人会收到 `message.state_changed`
+> （带 `scope_key`），或者用 `GET /api/messages/{id}/state` 自己查——
+> 它返回的始终是**你**那份。
 
 处理顺序：
 

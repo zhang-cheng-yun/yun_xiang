@@ -143,6 +143,31 @@ impl CreateConversation {
             // 「删除好友」的语义是「以后不再方便新建对话」，不是「销毁已有的
             // 对话」。如果这里也拦，就会出现很怪的状态：历史消息还能读
             // （ListHistory 只检查成员），但同一个会话打不开。
+            //
+            // 但「直接返回」有个坑：调用者可能退出过这个私聊
+            // （LeaveConversation 对私聊是放行的）。退出的成员 left_at 非空，
+            // 能读不能发；这里不恢复成员关系的话，他「新建私聊」等于什么都
+            // 没发生——永远发不出消息，而接口只返回 conversation，客户端
+            // 也看不出问题。
+            let membership = self.convs.get_membership(&existing.id, &actor.id).await?;
+            let still_active = membership.as_ref().map(|m| m.is_active()).unwrap_or(false);
+            if !still_active {
+                let role = self.rejoin_role(&existing.id).await?;
+                self.convs
+                    .add_member(&Membership {
+                        conversation_id: existing.id.clone(),
+                        user_id: actor.id.clone(),
+                        role,
+                        joined_at: self.clock.now(),
+                        left_at: None,
+                    })
+                    .await?;
+                self.events.publish(Event::MemberJoined {
+                    conversation_id: existing.id.clone(),
+                    member_ids: active_member_ids(self.convs.as_ref(), &existing.id).await?,
+                    user_id: actor.id.clone(),
+                });
+            }
             return Ok(existing);
         }
 
@@ -193,7 +218,36 @@ impl CreateConversation {
             })
             .await?;
 
+        // 告诉双方「这个会话出现了」。
+        //
+        // 不通知的话，对方要等下次主动刷新会话列表才能看到新私聊——而他并不
+        // 知道自己该刷新。私聊是 A 单方面就能建的，B 完全是被动的一方，
+        // 只有推送能让他立刻看到。
+        self.events.publish(Event::MemberJoined {
+            conversation_id: conversation.id.clone(),
+            member_ids: active_member_ids(self.convs.as_ref(), &conversation.id).await?,
+            user_id: other.id.clone(),
+        });
+
         Ok(conversation)
+    }
+
+    /// 重新加入一个已有会话时用什么角色。
+    ///
+    /// 私聊原本的 owner 退出之后，重新加入的人要接回 owner——否则这个会话
+    /// 就没有 owner，破坏「每个会话至少有一个 owner」这个不变量。
+    async fn rejoin_role(&self, conversation_id: &ConversationId) -> Result<MemberRole> {
+        let has_owner = self
+            .convs
+            .list_members(conversation_id, true)
+            .await?
+            .iter()
+            .any(|m| m.role == MemberRole::Owner);
+        Ok(if has_owner {
+            MemberRole::Member
+        } else {
+            MemberRole::Owner
+        })
     }
 
     async fn create_group(
@@ -282,7 +336,9 @@ impl CreateConversation {
         }
 
         for user_id in others {
-            self.require_user(user_id).await?;
+            let target = self.require_user(user_id).await?;
+            // 和邀请共用同一套规则：别人的 agent、已删除的账号都不能直接塞进来
+            ensure_invitable(&actor.id, &target)?;
             self.convs
                 .add_member(&Membership {
                     conversation_id: conversation.id.clone(),
@@ -321,13 +377,48 @@ pub fn owner_for(creator: &User) -> Result<UserId> {
     }
 }
 
+/// 把一个人加进会话之前必须满足的条件。
+///
+/// ## 为什么抽成函数
+///
+/// 「邀请成员」和「建群时带人」是两条不同的路径，但规则必须一样。之前两条
+/// 路径各写一份，结果建群那边漏了检查——任何人建群时都能把别人的 agent、
+/// 甚至已删除的账号直接塞进群。
+///
+/// ## 两条规则
+///
+/// 1. agent 只能被它的创建者拉进来。agent 是某人的工具，别人未经允许把它
+///    拉进群，等于让小张的助手参加小张不知道的会议；而且 agent 的 token 在
+///    小张手里，他既不知道它进了群，也没法让它退。
+/// 2. 已删除的账号不能加：它的 token 已经撤销，进来也是死的。
+fn ensure_invitable(actor_id: &UserId, target: &User) -> Result<()> {
+    if target.kind == UserKind::Agent && target.owner_id.as_ref() != Some(actor_id) {
+        return Err(AppError::forbidden(
+            conv::AGENT_NOT_YOURS,
+            format!(
+                "@{} 是别人的 agent，只有它的创建者能邀请它进群",
+                target.handle
+            ),
+        )
+        .with_details("agent_handle", target.handle.clone()));
+    }
+
+    if target.is_deleted() {
+        return Err(AppError::not_found(
+            user::NOT_FOUND,
+            format!("@{} 已被删除，不能邀请", target.handle),
+        ));
+    }
+
+    Ok(())
+}
+
 pub struct InviteMember {
     convs: Arc<dyn ConversationStore>,
     users: Arc<dyn UserStore>,
     clock: Arc<dyn Clock>,
     events: Arc<dyn EventBus>,
 }
-
 impl InviteMember {
     pub fn new(
         convs: Arc<dyn ConversationStore>,
@@ -362,35 +453,11 @@ impl InviteMember {
             }
         };
 
-        // agent 只能被它的创建者邀请进群。
+        // agent 只能被它的创建者邀请进群；已删除的账号不能邀请。
         //
-        // 人类成员没有这个限制——谁都能拉朋友进群。
-        // 但 agent 是某个人的工具，别人把它拉进群等于「让小张的助手
-        // 去参加小张不知道的会议」：agent 的 token 在小张手里，
-        // 他既不知道它进了群，也没法让它退（退出要靠 agent 自己调接口）。
-        //
-        // 所以要拉别人的 agent，只能先联系它的创建者。
-        if target.kind == UserKind::Agent {
-            let invited_by_owner = target.owner_id.as_ref() == Some(actor_id);
-            if !invited_by_owner {
-                return Err(AppError::forbidden(
-                    conv::AGENT_NOT_YOURS,
-                    format!(
-                        "@{} 是别人的 agent，只有它的创建者能邀请它进群",
-                        target.handle
-                    ),
-                )
-                .with_details("agent_handle", target.handle.clone()));
-            }
-        }
-
-        // 已删除的账号不能被邀请（它的 token 已经撤销，进来也是死的）
-        if target.is_deleted() {
-            return Err(AppError::not_found(
-                user::NOT_FOUND,
-                format!("@{} 已被删除，不能邀请", target.handle),
-            ));
-        }
+        // 规则和 InviteMember 共用一份（ensure_invitable）——两条路径各写一份
+        // 的话，迟早会分叉，之前就是建群这条路漏了检查。
+        ensure_invitable(actor_id, &target)?;
 
         let existing = self
             .convs
@@ -466,9 +533,14 @@ impl LeaveConversation {
         // 群主退出前必须转让，否则群会没有管理者。私聊例外：私聊的 owner
         // 只是一个不变量占位，没有管理语义。
         if membership.role == MemberRole::Owner && !conversation.is_direct() {
+            // 数「还在群里的人」，不是「历史上有过的人」。
+            //
+            // 用 active_only=false 的话，别人都退光之后 others 仍然 > 0，
+            // 群主就永远退不了；而 can_set_role 要求目标活跃，他也没人能转让。
+            // 结果只剩「解散群」一条路。
             let others = self
                 .convs
-                .list_members(conversation_id, false)
+                .list_members(conversation_id, true)
                 .await?
                 .into_iter()
                 .filter(|m| m.user_id != *actor_id)

@@ -168,7 +168,8 @@ Android 工程**不在这个仓库里**，单独一份（目录你定）：`<你
 
 ```bash
 cd <你的 Android 工程目录>
-.\gradlew.bat assembleRelease
+.\gradlew.bat assembleRelease     # Windows
+./gradlew assembleRelease         # Linux / macOS
 ```
 
 需要 JDK 17、Android SDK 35。产物在 `app/build/outputs/apk/release/`。

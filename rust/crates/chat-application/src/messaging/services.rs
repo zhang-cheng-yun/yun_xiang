@@ -97,12 +97,12 @@ impl SendMessage {
             }
         }
 
-        let seq = self.msgs.next_seq(conversation_id).await?;
-
-        let message = Message {
+        let mut message = Message {
             id: message_id.unwrap_or_else(|| MessageId::new(self.ids.generate())),
             conversation_id: conversation_id.clone(),
-            seq,
+            // 真实 seq 由存储层在写库的同一个事务里分配（见 append_next）。
+            // 先分配再写库的话，写库失败会留下一个永久空洞。
+            seq: 0,
             sender_id: actor_id.clone(),
             kind: checked.kind,
             body: checked.body,
@@ -115,7 +115,7 @@ impl SendMessage {
             reply_to: checked.reply_to,
             created_at: self.clock.now(),
         };
-        self.msgs.append(&message).await?;
+        self.msgs.append_next(&mut message).await?;
 
         self.events.publish(Event::MessageCreated {
             conversation_id: conversation_id.clone(),

@@ -13,6 +13,14 @@ pub trait MessageStore: Send + Sync {
     /// 读-加一-写之间如果有别的写入插进来，同一会话就会出现两个相同 seq。
     async fn next_seq(&self, conversation_id: &ConversationId) -> Result<i64>;
 
+    /// 分配序号并落库，**一个事务里完成**。
+    ///
+    /// 为什么要合成一步：先 `next_seq`（自己提交）再 `append`，append 失败
+    /// （id 重复、外键错误、磁盘满）时序号已经消耗掉了，会话里留下一个永久
+    /// 空洞。空洞对 `seq > after_seq` 的游标无害，但「条数」和「最大序号」
+    /// 从此对不上，排查时非常误导。
+    async fn append_next(&self, message: &mut Message) -> Result<()>;
+
     /// 落库。`message.id` 重复时返回 `msg.duplicate_id`（断网重发场景）。
     async fn append(&self, message: &Message) -> Result<()>;
 

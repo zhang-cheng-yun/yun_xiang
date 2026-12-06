@@ -75,108 +75,158 @@ fn row_to_message(row: &sqlx::sqlite::SqliteRow) -> Result<Message> {
     })
 }
 
+/// 在事务里分配下一个序号（不提交）。
+///
+/// 为什么先插一行再读：`BEGIN DEFERRED` 要等到第一次写才拿锁，两个并发请求
+/// 可能都读到同一个 `next_seq`，第二个写入就会撞唯一约束。这条
+/// `INSERT OR IGNORE` 的作用就是把事务立刻升级成 IMMEDIATE
+/// （sqlx 的 `begin()` 只有 DEFERRED，没有 `begin_immediate`）。
+async fn allocate_seq_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    conversation_id: &ConversationId,
+) -> Result<i64> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO conversation_seq (conversation_id, next_seq) VALUES (?, 1)",
+    )
+    .bind(conversation_id.as_str())
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| storage_error("初始化序号", e))?;
+
+    let row: (i64,) =
+        sqlx::query_as("SELECT next_seq FROM conversation_seq WHERE conversation_id = ?")
+            .bind(conversation_id.as_str())
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|e| storage_error("读序号", e))?;
+
+    let current = row.0;
+
+    sqlx::query("UPDATE conversation_seq SET next_seq = ? WHERE conversation_id = ?")
+        .bind(current + 1)
+        .bind(conversation_id.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| storage_error("推进序号", e))?;
+
+    Ok(current)
+}
+
+/// 在事务里插入一条消息。
+///
+/// `append`（调用方自己给 seq）和 `append_next`（事务里分配 seq）共用。
+async fn insert_message_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    message: &Message,
+) -> Result<()> {
+    let segments_json = if message.segments.is_empty() {
+        None
+    } else {
+        Some(serde_json::to_string(&message.segments).unwrap_or_default())
+    };
+    let (rich_html, rich_css) = match &message.rich {
+        Some(rich) => (Some(rich.html.clone()), Some(rich.css.clone())),
+        None => (None, None),
+    };
+    let actions_json = message
+        .rich
+        .as_ref()
+        .filter(|r| !r.actions.is_empty())
+        .map(|r| serde_json::to_string(&r.actions).unwrap_or_default());
+
+    let result = sqlx::query(
+        "INSERT INTO messages (
+            id, conversation_id, seq, sender_id, kind, body, segments_json,
+            rich_html, rich_css, actions_json, state_scope, requested_by,
+            origin, reply_to, deleted_at, created_at, file_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+    )
+    .bind(message.id.as_str())
+    .bind(message.conversation_id.as_str())
+    .bind(message.seq)
+    .bind(message.sender_id.as_str())
+    .bind(match message.kind {
+        MessageKind::Text => "text",
+        MessageKind::Rich => "rich",
+        MessageKind::Image => "image",
+    })
+    .bind(&message.body)
+    .bind(&segments_json)
+    .bind(&rich_html)
+    .bind(&rich_css)
+    .bind(&actions_json)
+    .bind(match message.state_scope {
+        StateScope::Shared => "shared",
+        StateScope::PerUser => "per_user",
+    })
+    .bind(message.requested_by.as_ref().map(|id| id.as_str()))
+    .bind(&message.origin)
+    .bind(message.reply_to.as_ref().map(|id| id.as_str()))
+    .bind(message.created_at.as_millis())
+    .bind(&message.file_id)
+    .execute(&mut **tx)
+    .await;
+
+    match result {
+        Ok(_) => Ok(()),
+        Err(e) if is_unique_violation(&e) => Err(AppError::conflict(
+            msg::DUPLICATE_ID,
+            "这条消息已经发过了（id 重复）",
+        )
+        .with_details("id", message.id.to_string())),
+        Err(e) => Err(storage_error("写入消息", e)),
+    }
+}
+
 #[async_trait]
 impl MessageStore for SqliteMessageStore {
     async fn next_seq(&self, conversation_id: &ConversationId) -> Result<i64> {
-        // `BEGIN IMMEDIATE` 立刻拿写锁。默认的 `BEGIN DEFERRED` 要等到第一次
-        // 写才拿锁，两个并发请求可能都读到同一个 next_seq，然后第二个写入
-        // 因为 (conversation_id, seq) 唯一约束失败——表现是「偶发发消息失败」。
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(|e| storage_error("开启序号事务", e))?;
-
-        // 立刻执行一次写，把 DEFERRED 升级成 IMMEDIATE。
-        // （sqlx 的 begin() 是 DEFERRED，没有直接的 begin_immediate。）
-        sqlx::query(
-            "INSERT OR IGNORE INTO conversation_seq (conversation_id, next_seq) VALUES (?, 1)",
-        )
-        .bind(conversation_id.as_str())
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| storage_error("初始化序号", e))?;
-
-        let row: (i64,) =
-            sqlx::query_as("SELECT next_seq FROM conversation_seq WHERE conversation_id = ?")
-                .bind(conversation_id.as_str())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(|e| storage_error("读序号", e))?;
-
-        let current = row.0;
-
-        sqlx::query("UPDATE conversation_seq SET next_seq = ? WHERE conversation_id = ?")
-            .bind(current + 1)
-            .bind(conversation_id.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| storage_error("推进序号", e))?;
-
+        let current = allocate_seq_in_tx(&mut tx, conversation_id).await?;
         tx.commit()
             .await
             .map_err(|e| storage_error("提交序号事务", e))?;
         Ok(current)
     }
 
+    async fn append_next(&self, message: &mut Message) -> Result<()> {
+        // 分配序号和插入必须是同一个事务。
+        //
+        // 分成两步的话（先 next_seq 提交、再 append），append 失败时序号已经
+        // 消耗掉了：那次失败在会话里留下一个永久空洞。空洞对 `seq > after_seq`
+        // 的游标无害，但「有多少条消息」和「最大 seq」从此对不上，排查时很误导。
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| storage_error("开启发消息事务", e))?;
+
+        let seq = allocate_seq_in_tx(&mut tx, &message.conversation_id).await?;
+        message.seq = seq;
+
+        insert_message_in_tx(&mut tx, message).await?;
+
+        tx.commit()
+            .await
+            .map_err(|e| storage_error("提交发消息事务", e))?;
+        Ok(())
+    }
+
     async fn append(&self, message: &Message) -> Result<()> {
-        let segments_json = if message.segments.is_empty() {
-            None
-        } else {
-            Some(serde_json::to_string(&message.segments).unwrap_or_default())
-        };
-        let (rich_html, rich_css) = match &message.rich {
-            Some(rich) => (Some(rich.html.clone()), Some(rich.css.clone())),
-            None => (None, None),
-        };
-        let actions_json = message
-            .rich
-            .as_ref()
-            .filter(|r| !r.actions.is_empty())
-            .map(|r| serde_json::to_string(&r.actions).unwrap_or_default());
-
-        let result = sqlx::query(
-            "INSERT INTO messages (
-                id, conversation_id, seq, sender_id, kind, body, segments_json,
-                rich_html, rich_css, actions_json, state_scope, requested_by,
-                origin, reply_to, deleted_at, created_at, file_id
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)",
-        )
-        .bind(message.id.as_str())
-        .bind(message.conversation_id.as_str())
-        .bind(message.seq)
-        .bind(message.sender_id.as_str())
-        .bind(match message.kind {
-            MessageKind::Text => "text",
-            MessageKind::Rich => "rich",
-            MessageKind::Image => "image",
-        })
-        .bind(&message.body)
-        .bind(&segments_json)
-        .bind(&rich_html)
-        .bind(&rich_css)
-        .bind(&actions_json)
-        .bind(match message.state_scope {
-            StateScope::Shared => "shared",
-            StateScope::PerUser => "per_user",
-        })
-        .bind(message.requested_by.as_ref().map(|id| id.as_str()))
-        .bind(&message.origin)
-        .bind(message.reply_to.as_ref().map(|id| id.as_str()))
-        .bind(message.created_at.as_millis())
-        .bind(&message.file_id)
-        .execute(&self.pool)
-        .await;
-
-        match result {
-            Ok(_) => Ok(()),
-            Err(e) if is_unique_violation(&e) => Err(AppError::conflict(
-                msg::DUPLICATE_ID,
-                "这条消息已经发过了（id 重复）",
-            )
-            .with_details("id", message.id.to_string())),
-            Err(e) => Err(storage_error("写入消息", e)),
-        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| storage_error("开启写消息事务", e))?;
+        insert_message_in_tx(&mut tx, message).await?;
+        tx.commit()
+            .await
+            .map_err(|e| storage_error("提交写消息事务", e))?;
+        Ok(())
     }
 
     async fn get(&self, message_id: &MessageId) -> Result<Option<Message>> {
@@ -466,6 +516,24 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, msg::DUPLICATE_ID);
+    }
+
+    /// 写库失败时不该消耗序号。
+    #[tokio::test]
+    async fn failed_append_does_not_consume_seq() {
+        let ctx = setup().await;
+
+        let mut first = text_message("m1", 0, "a");
+        ctx.store.append_next(&mut first).await.unwrap();
+        assert_eq!(first.seq, 1);
+
+        // 重复 id → 写入失败，序号必须回滚
+        let mut duplicate = text_message("m1", 0, "b");
+        assert!(ctx.store.append_next(&mut duplicate).await.is_err());
+
+        let mut third = text_message("m3", 0, "c");
+        ctx.store.append_next(&mut third).await.unwrap();
+        assert_eq!(third.seq, 2, "失败的那次不该消耗序号");
     }
 
     #[tokio::test]

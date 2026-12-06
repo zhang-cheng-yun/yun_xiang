@@ -22,10 +22,8 @@ chat-common = { path = "crates/chat-common" }
 chat-domain = { path = "crates/chat-domain" }
 chat-capability = { path = "crates/chat-capability" }
 chat-store-sqlite = { path = "crates/chat-store-sqlite" }
-chat-store-memory = { path = "crates/chat-store-memory" }
 chat-application = { path = "crates/chat-application" }
 chat-adapter-http = { path = "crates/chat-adapter-http" }
-chat-adapter-ws = { path = "crates/chat-adapter-ws" }
 chat-adapter-cli = { path = "crates/chat-adapter-cli" }
 
 tokio = { version = "1", features = ["full"] }

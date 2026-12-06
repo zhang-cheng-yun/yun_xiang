@@ -295,9 +295,8 @@ chat-adapter-http → chatsrv → chat-store-sqlite
 | 层 | 怎么测 | 需要什么 |
 |---|---|---|
 | 领域层 | 纯单元测试 | 什么都不需要 |
-| 能力层（内存实现） | 单元测试 | 无 |
 | 能力层（SQLite 实现） | 集成测试 | 临时数据库文件 |
-| 应用层 | 单元测试 + 注入内存实现 | 不需要数据库、不需要网络 |
+| 应用层 | 单元测试（部分用例注入 FakeStore） | 不需要数据库、不需要网络 |
 | 接入层 | 起进程 + 发真实 HTTP 请求 | 组装一个 `AppDeps` |
 | 层间依赖 | **`cargo build` 会失败** | 无 |
 | 同层模块 | 靠 review | — |
@@ -305,8 +304,17 @@ chat-adapter-http → chatsrv → chat-store-sqlite
 **判据**：把 SQLite 实现换成内存实现，应用层和接入层代码一行不改，
 全部测试照样通过。做不到就说明接口没切干净。
 
-**现状**：`chat-store-memory` 存在，`chat-store-sqlite` 和它跑同一组
-测试（`crates/chat-store-sqlite/tests/cross_implementation.rs`）。
+**现状（2026-12）**：仓库里**只有 SQLite 一份实现**，没有
+`chat-store-memory` crate（早期有过，重写后删了，只留在 `Cargo.toml` 的悬空
+workspace 依赖里，已清理）。所以上面那条判据目前只在「领域层 + 应用层」范围内
+做到了：
+
+- 应用层的用例构造时接收 `Arc<dyn XxxStore>`，换实现不用改调用方
+- 但「换掉之后测试全绿」这件事现在**验证不了**——因为没有第二份实现
+
+`crates/chat-store-sqlite/tests/cross_implementation.rs` 是另一件事：
+它验证「Rust 能读 Python 版建的数据库」，是迁移期的兼容性验收，不是两份
+Rust 实现的交叉验证。
 
 **领域层的 golden tests**：`crates/chat-domain/tests/golden_*.rs`，
 10 个文件，覆盖 HTML/CSS 净化、消息、会话、身份、附件、富消息等。

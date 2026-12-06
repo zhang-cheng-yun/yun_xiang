@@ -25,20 +25,20 @@
 
 ## 现状
 
-**后端**：20,275 行 Rust，8 个 crate，322 个测试
+**后端**：22,135 行 Rust，8 个 crate，337 个测试
 
 ```
-chat-common         528    配置、错误码、序列化
-chat-domain       6,599    纯业务规则（零外部依赖）
-chat-capability     730    能力接口（trait）+ 事件总线
-chat-store-sqlite 3,205    SQLite 实现
-chat-application  3,266    用例编排
-chat-adapter-http 2,997    HTTP + WebSocket
-chat-adapter-cli  2,277    命令行客户端
-chatsrv             605    进程入口
+chat-common         558    配置、错误码、序列化
+chat-domain       6,736    纯业务规则（零外部依赖）
+chat-capability     900    能力接口（trait）+ 事件总线
+chat-store-sqlite 3,739    SQLite 实现
+chat-application  3,789    用例编排
+chat-adapter-http 3,504    HTTP + WebSocket
+chat-adapter-cli  2,284    命令行客户端
+chatsrv             625    进程入口
 ```
 
-**客户端**：12,266 行 Kotlin，`versionCode 2` / `versionName 0.2.0`
+**客户端**：13,038 行 Kotlin（42 个文件），`versionCode 2` / `versionName 0.2.0`
 
 **功能**：
 
@@ -95,7 +95,6 @@ chat-platform/
 │       │   └── presence/        # 已读、正在输入
 │       ├── chat-capability/     # trait 定义 + 事件总线
 │       ├── chat-store-sqlite/   # SQLite 实现
-│       ├── chat-store-memory/   # 内存实现（测试用）
 │       ├── chat-application/    # 用例编排
 │       ├── chat-adapter-http/   # HTTP + WebSocket
 │       ├── chat-adapter-cli/    # 命令行
@@ -156,17 +155,20 @@ Windows 下用 `chatsrv.exe`。
 
 ```bash
 cd rust
-cargo test          # 322 个测试
+cargo test          # 337 个测试函数
 ```
 
 ### Android
 
+Android 工程**不在这个仓库里**，单独一份：`/path/to/ChatApp`。
+
 ```bash
-cd ChatApp
-./gradlew assembleRelease
+cd /path/to/ChatApp
+.\gradlew.bat assembleRelease
 ```
 
 需要 JDK 17、Android SDK 35。产物在 `app/build/outputs/apk/release/`。
+打包出来的 APK 会复制到本仓库的 `dist/`。
 
 **首次使用**：安装后在登录页填入服务器地址（例如
 `http://192.168.1.11:8001`），点「测试连接」确认能通，再登录或注册。
@@ -174,15 +176,17 @@ cd ChatApp
 ### 命令行
 
 ```bash
-# 登录（token 存到 ~/.chat/token）
-chat login @alice --server http://192.168.1.11:8001
+# 登录：打印 token（不落盘，自己保存或塞进 CHAT_TOKEN 环境变量）
+chat login --handle @alice --password 你的密码 --server http://192.168.1.11:8001
 
 # 看会话
 chat conv ls
 
 # 发消息
-chat msg send <conv-id> "hello"
+chat msg send --conv <conv-id> --text "hello"
 ```
+
+`--server` / `--token` / `--json` 是全局参数，任何子命令都能带。
 
 完整的命令列表见 [`docs/agent-guide.md`](docs/agent-guide.md) 的「命令行速查」。
 
@@ -226,7 +230,8 @@ QUICKSTART.md        10 分钟跑通
 
 **用法**：解压 → 读 `QUICKSTART.md` → 装进 AI 的技能目录。
 
-生成方式见 `dist/` 下的构建脚本（每次后端发版后重新生成）。
+生成方式见 [dist-kit/pack_kit.py](dist-kit/pack_kit.py)，说明在
+[dist/chat-agent-kit/BUILD.md](dist/chat-agent-kit/BUILD.md)。每次后端发版后重新生成。
 
 ---
 

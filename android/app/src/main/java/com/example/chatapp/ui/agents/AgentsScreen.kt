@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.model.User
 import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.common.EmptyState
+import com.example.chatapp.ui.common.ErrorRetry
+import com.example.chatapp.ui.common.LoadingBox
 import com.example.chatapp.ui.common.MessageDialog
 import com.example.chatapp.ui.common.UserAvatar
 
@@ -151,30 +154,22 @@ fun AgentsScreen(
         ) {
             when {
                 state.loading && state.agents.isEmpty() -> {
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    LoadingBox()
                 }
 
                 state.error != null -> {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            text = state.error!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { vm.refresh() }) { Text("重试") }
-                    }
+                    ErrorRetry(
+                        message = state.error!!,
+                        onRetry = { vm.refresh() },
+                    )
                 }
 
                 state.isEmpty -> {
                     EmptyState(
-                        modifier = Modifier.align(Alignment.Center),
-                        onCreate = { showCreate = true },
+                        title = "还没有 agent",
+                        subtitle = "agent 是一个 AI 程序，平台只负责传递消息，AI 由第三方接入。",
+                        actionText = "创建第一个",
+                        onAction = { showCreate = true },
                     )
                 }
 
@@ -319,35 +314,6 @@ private fun AgentRow(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-        }
-    }
-}
-
-// ----------------------------------------------------------------------
-// 空列表
-// ----------------------------------------------------------------------
-
-@Composable
-private fun EmptyState(modifier: Modifier = Modifier, onCreate: () -> Unit) {
-    Column(
-        modifier = modifier.padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            "还没有 agent",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "agent 是一个 AI 程序，平台只负责传递消息，AI 由第三方接入。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onCreate) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("创建第一个")
         }
     }
 }

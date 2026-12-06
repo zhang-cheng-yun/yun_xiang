@@ -52,6 +52,9 @@ import com.example.chatapp.data.model.Friend
 import com.example.chatapp.data.model.FriendRequest
 import com.example.chatapp.data.model.User
 import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.common.EmptyState
+import com.example.chatapp.ui.common.ErrorRetry
+import com.example.chatapp.ui.common.LoadingBox
 import com.example.chatapp.ui.common.UserAvatar
 
 /**
@@ -136,20 +139,12 @@ fun FriendsScreen(vm: FriendsViewModel) {
 
             Box(modifier = Modifier.fillMaxSize()) {
                 when {
-                    state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    state.loading -> LoadingBox()
 
-                    state.error != null -> Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            state.error!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = vm::load) { Text("重试") }
-                    }
+                    state.error != null -> ErrorRetry(
+                        message = state.error!!,
+                        onRetry = vm::load,
+                    )
 
                     tab == 0 -> FriendList(
                         friends = state.friends,
@@ -255,7 +250,7 @@ private fun FriendList(
     onRemove: (Friend) -> Unit,
 ) {
     if (friends.isEmpty()) {
-        EmptyHint("还没有好友", "点右上角的 + 加一个")
+        EmptyState(title = "还没有好友", subtitle = "点右上角的 + 加一个")
         return
     }
 
@@ -311,7 +306,7 @@ private fun RequestList(
     onSecondary: ((String) -> Unit)?,
 ) {
     if (requests.isEmpty()) {
-        EmptyHint(emptyText, null)
+        EmptyState(title = emptyText)
         return
     }
 
@@ -393,25 +388,4 @@ private fun RequestList(
 @Composable
 private fun Avatar(user: User) {
     UserAvatar(user = user, size = 44.dp)
-}
-
-@Composable
-private fun EmptyHint(title: String, subtitle: String?) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (subtitle != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
 }

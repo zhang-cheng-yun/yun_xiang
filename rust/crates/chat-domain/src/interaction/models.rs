@@ -66,6 +66,11 @@ pub struct ActionEvent {
     pub actor_id: UserId,
     pub payload: Map<String, Value>,
     pub state: Value,
+    /// 这次动作改的是哪个作用域的状态：`"shared"` 或操作者的 user_id。
+    ///
+    /// 接入层用它决定 `state` 能不能广播出去：`shared` 是大家共用的一份，
+    /// 推给所有人没问题；`per_user` 是操作者私有的，推给别人就是泄露。
+    pub scope_key: String,
     pub at: Timestamp,
 }
 

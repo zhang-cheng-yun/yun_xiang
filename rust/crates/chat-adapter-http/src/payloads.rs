@@ -52,23 +52,35 @@ pub fn event_to_payload(event: &Event, inline_image: Option<String>) -> Option<V
             conversation_id,
             action,
             ..
-        } => Some(json!({
-            "type": "action",
-            "conversation_id": conversation_id.as_str(),
-            "message_id": action.message_id.as_str(),
-            "action_type": action.action_type.as_str(),
-            // 这次动作要不要引起 AI 回复。
+        } => {
+            let mut payload = json!({
+                "type": "action",
+                "conversation_id": conversation_id.as_str(),
+                "message_id": action.message_id.as_str(),
+                "action_type": action.action_type.as_str(),
+                // 这次动作要不要引起 AI 回复。
+                //
+                // "reply"  — 用户在等结果（form_submit / button_click）
+                // "silent" — 只是中间状态（勾选、打字、切 Tab）
+                //
+                // 不给这个字段时 AI 往往「收到就回」，用户每勾一个复选框
+                // 就收到一条消息。详见 agent-guide.md。
+                "reply_hint": action.reply_hint(),
+                "actor_id": action.actor_id.as_str(),
+                "payload": action.payload,
+            });
+
+            // 只有 `shared` 状态可以广播出去。
             //
-            // "reply"  — 用户在等结果（form_submit / button_click）
-            // "silent" — 只是中间状态（勾选、打字、切 Tab）
-            //
-            // 不给这个字段时 AI 往往「收到就回」，用户每勾一个复选框
-            // 就收到一条消息。详见 agent-guide.md。
-            "reply_hint": action.reply_hint(),
-            "actor_id": action.actor_id.as_str(),
-            "payload": action.payload,
-            "state": action.state,
-        })),
+            // `per_user` 是操作者私有的那份（比如「我勾了哪些待办」），而这个
+            // 事件是发给会话里所有人的；把 state 一起推出去等于告诉整个群
+            // 他勾了什么。操作者自己要的更新由 `message.state_changed` 带回去。
+            if action.scope_key == "shared" {
+                payload["state"] = action.state.clone();
+            }
+
+            Some(payload)
+        }
 
         Event::MemberJoined {
             conversation_id,
@@ -245,8 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn recipients_uses_right_field() {
-        let conv_event = Event::TypingStarted {
+    fn recipients_uses_right_field() {        let conv_event = Event::TypingStarted {
             conversation_id: ConversationId::new("c1"),
             member_ids: vec![UserId::new("u1")],
             user_id: UserId::new("u1"),
@@ -258,5 +269,35 @@ mod tests {
             user_id: UserId::new("u1"),
         };
         assert_eq!(recipients(&friend_event), &[UserId::new("u2")]);
+    }
+
+    fn action_event(scope_key: &str) -> Event {
+        Event::ActionFired {
+            conversation_id: ConversationId::new("c1"),
+            member_ids: vec![UserId::new("u1"), UserId::new("u2")],
+            action: chat_domain::interaction::ActionEvent {
+                message_id: MessageId::new("m1"),
+                conversation_id: ConversationId::new("c1"),
+                action_type: "toggle_item".to_string(),
+                actor_id: UserId::new("u1"),
+                payload: serde_json::Map::new(),
+                state: serde_json::json!({ "values": { "t1": true } }),
+                scope_key: scope_key.to_string(),
+                at: Timestamp(1000),
+            },
+        }
+    }
+
+    /// `per_user` 状态是操作者私有的：动作事件里不能带 `state`，
+    /// 否则整个群都会收到他勾了什么。
+    #[test]
+    fn action_payload_hides_per_user_state() {
+        let payload = event_to_payload(&action_event("u1"), None).unwrap();
+        assert_eq!(payload["type"], "action");
+        assert!(payload.get("state").is_none(), "per_user 不该带 state");
+
+        // shared 是大家共用的一份，可以带
+        let payload = event_to_payload(&action_event("shared"), None).unwrap();
+        assert_eq!(payload["state"]["values"]["t1"], true);
     }
 }

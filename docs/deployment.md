@@ -24,6 +24,56 @@ http://192.168.1.11:8001            ← 局域网
 https://chat.example.com         ← 见下文，未完成
 ```
 
+### 环境变量（全清单）
+
+进程启动时读，都在 `rust/crates/chat-common/src/config.rs` 里。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `CHAT_HOST` | `127.0.0.1` | 监听地址。**要双栈必须显式设 `::`**——默认只监听回环 IPv4 |
+| `CHAT_PORT` | `8000` | 端口 |
+| `CHAT_DATA_DIR` | `./data` | 数据目录（SQLite 和上传的临时文件都在这里） |
+| `CHAT_DATABASE_URL` | `sqlite://{data_dir}/chat.db` | 也可以直接给完整 URL |
+| `CHAT_LOG_LEVEL` | `INFO` | `RUST_LOG` 优先级更高 |
+| `CHAT_WEB_DIR` | 自动探测 | 静态前端目录（当前 Web 客户端不维护） |
+| `CHAT_TOKEN_TTL_SECONDS` | `86400`（1 天） | 人类 token 有效期 |
+| `CHAT_AGENT_TOKEN_TTL_SECONDS` | `31536000`（365 天） | **当前未生效**：agent token 签发时传的是「永不过期」 |
+| `CHAT_ALLOW_OPEN_REGISTRATION` | `true` | 关闭后只有空库或管理员（`X-Admin-Token`）能注册 |
+| `CHAT_LIMIT_TEXT_BYTES` | 见代码 | 单条文本上限 |
+| `CHAT_LIMIT_RICH_HTML_BYTES` | 64 KB | 富消息 HTML 上限 |
+| `CHAT_LIMIT_RICH_CSS_BYTES` | 32 KB | 富消息 CSS 上限 |
+| `CHAT_LIMIT_ATTACHMENT_BYTES` | 50 MB | 附件上限（也决定全局请求体上限） |
+| `CHAT_LIMIT_SEGMENTS_MAX` | 见代码 | 分段条数上限 |
+| `CHAT_LIMIT_SEGMENT_CHARS_MAX` | 见代码 | 单段字符上限 |
+| `CHAT_LIMIT_AGENTS_PER_USER` | 见代码 | 每个用户能建多少 agent |
+| `CHAT_LIMIT_INLINE_IMAGE_BYTES` | — | **当前未生效**：`image_inline` 恒为 null |
+
+### systemd 单元（示例）
+
+```ini
+[Unit]
+Description=chat-platform chatsrv
+After=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/chat
+# 双栈监听 + 8001 端口；数据放在 ~/chat/data
+Environment=CHAT_HOST=::
+Environment=CHAT_PORT=8001
+Environment=CHAT_DATA_DIR=/home/pi/chat/data
+Environment=CHAT_LOG_LEVEL=INFO
+ExecStart=/home/pi/chat/chatsrv
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+改完 `systemctl daemon-reload && systemctl restart chatsrv`。
+
 ---
 
 ## HTTPS：已完成的部分

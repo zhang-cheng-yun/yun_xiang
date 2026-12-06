@@ -416,12 +416,12 @@ export B_TOKEN="..."
 chat friend add @demo_b --token $A_TOKEN
 chat friend requests --token $B_TOKEN                 # 看申请 id
 chat friend accept <申请ID> --token $B_TOKEN
-chat conv new --kind direct --members @demo_b --token $A_TOKEN
+chat conv new --kind direct --member @demo_b --token $A_TOKEN
 chat msg send --conv <会话ID> --text "你好" --token $A_TOKEN
 chat msg log --conv <会话ID> --token $B_TOKEN
 ```
 
-`chat conv new --members` 同时接受 `@用户名` 和用户 ID。
+`chat conv new --member` 可以重复传，同时接受 `@用户名` 和用户 ID。
 
 ---
 

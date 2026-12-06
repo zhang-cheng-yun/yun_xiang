@@ -17,6 +17,7 @@
 //! 「谁订阅了哪个会话」这张表。
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -24,7 +25,7 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use chat_capability::{Event, EventBus};
-use chat_common::error_codes::auth;
+use chat_common::error_codes::{auth, ws as ws_codes};
 use chat_domain::shared::{ConversationId, UserId};
 use serde_json::{json, Value};
 
@@ -48,7 +49,16 @@ async fn handle(mut socket: WebSocket, deps: AppDeps) {
     };
 
     let user_id = claims.user_id.clone();
-    let (connection, mut outgoing) = deps.connections.register(&user_id);
+    let Some((connection, mut outgoing)) = deps.connections.register(&user_id) else {
+        // 连接数超限：告诉客户端原因再关，别让它一直重连猜。
+        let _ = send_json(
+            &mut socket,
+            &json!({ "type": "error", "code": ws_codes::TOO_MANY_CONNECTIONS }),
+        )
+        .await;
+        let _ = socket.send(WsMessage::Close(None)).await;
+        return;
+    };
 
     if send_json(
         &mut socket,
@@ -107,6 +117,13 @@ async fn handle(mut socket: WebSocket, deps: AppDeps) {
     deps.connections.unregister(&user_id, &connection);
 }
 
+/// 等第一条（认证）消息最多多久。
+///
+/// 握手阶段一律返回 101（WebSocket 协议限制，带不了 Authorization 头），
+/// 所以任何人都能建连接。没有这个超时的话，只握手不说话就能一直占着一个
+/// 任务和一对 fd——几千条就能把服务拖垮，而且连认证包都不用发。
+const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// 第一条消息必须是认证消息。
 ///
 /// 为什么认证走「第一条消息」而不是 URL 查询参数：
@@ -116,8 +133,9 @@ async fn authenticate(
     socket: &mut WebSocket,
     deps: &AppDeps,
 ) -> Option<chat_domain::identity::TokenClaims> {
-    let first = match socket.recv().await {
-        Some(Ok(WsMessage::Text(text))) => serde_json::from_str::<Value>(&text).ok(),
+    let first = match tokio::time::timeout(AUTH_TIMEOUT, socket.recv()).await {
+        Ok(Some(Ok(WsMessage::Text(text)))) => serde_json::from_str::<Value>(&text).ok(),
+        // 超时、对端直接关、发了个非文本帧：都当成「没拿到 token」
         _ => None,
     };
 
@@ -236,7 +254,7 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let (_conn, mut rx) = connections.register(&user);
+            let (_conn, mut rx) = connections.register(&user).expect("注册成功");
             let event = Event::TypingStarted {
                 conversation_id: ConversationId::new("c1"),
                 member_ids: vec![user.clone()],

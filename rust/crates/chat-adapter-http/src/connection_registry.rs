@@ -18,13 +18,26 @@ use chat_domain::shared::UserId;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
+/// 单个连接的事件队列深度。
+///
+/// 客户端正常读取时队列几乎是空的。这个上限是给「连上但不读」的连接准备的：
+/// 攒满就说明它已经跟不上（或者故意不读），直接判定为死连接断开，
+/// 而不是让它把服务端内存吃光。
+const QUEUE_DEPTH: usize = 256;
+
+/// 一个用户最多同时开多少条连接。
+///
+/// 手机 + 网页 + CLI 适配器，8 条绰绰有余。限一下是为了防止「注册一个账号
+/// 就开几千条连接」这种廉价占资源的方式。
+const MAX_CONNECTIONS_PER_USER: usize = 8;
+
 /// 一个连接的发件端。
 ///
 /// 用 `mpsc` 而不是直接持有 WebSocket：HTTP handler 和事件推送任务不在
 /// 同一个任务里，它们之间只能通过 channel 通信。
 pub struct Connection {
     id: u64,
-    sender: mpsc::UnboundedSender<Value>,
+    sender: mpsc::Sender<Value>,
 }
 
 impl Connection {
@@ -32,9 +45,17 @@ impl Connection {
         self.id
     }
 
-    /// 发一条消息。连接已关闭时返回 `false`。
+    /// 发一条消息。
+    ///
+    /// 返回 `false` 表示这条连接已经不可用：对端关了，或者队列攒满（说明
+    /// 客户端读得太慢）。调用方应该把它从表里清掉——接收端随后会看到
+    /// channel 关闭，WebSocket 任务随之退出。
     pub fn send(&self, payload: Value) -> bool {
-        self.sender.send(payload).is_ok()
+        match self.sender.try_send(payload) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => false,
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+        }
     }
 }
 
@@ -56,20 +77,31 @@ impl ConnectionRegistry {
     }
 
     /// 注册一个连接，返回它和接收端。
-    pub fn register(&self, user_id: &UserId) -> (Arc<Connection>, mpsc::UnboundedReceiver<Value>) {
-        let (sender, receiver) = mpsc::unbounded_channel();
+    ///
+    /// 这个用户已经有 [`MAX_CONNECTIONS_PER_USER`] 条连接时返回 `None`，
+    /// 由调用方拒绝新连接（返回错误并关闭 WebSocket）。
+    pub fn register(
+        &self,
+        user_id: &UserId,
+    ) -> Option<(Arc<Connection>, mpsc::Receiver<Value>)> {
+        let (sender, receiver) = mpsc::channel(QUEUE_DEPTH);
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+
+        // 先算 id 再借 `by_user`：两个都是 `inner` 的可变借用，不能同时活着。
         inner.next_id += 1;
-        let connection = Arc::new(Connection {
-            id: inner.next_id,
-            sender,
-        });
-        inner
+        let id = inner.next_id;
+
+        let list = inner
             .by_user
             .entry(user_id.as_str().to_string())
-            .or_default()
-            .push(connection.clone());
-        (connection, receiver)
+            .or_default();
+        if list.len() >= MAX_CONNECTIONS_PER_USER {
+            return None;
+        }
+
+        let connection = Arc::new(Connection { id, sender });
+        list.push(connection.clone());
+        Some((connection, receiver))
     }
 
     /// 注销。连接已经不在表里时什么也不做（重复注销是安全的）。
@@ -138,7 +170,7 @@ mod tests {
     async fn register_and_receive() {
         let registry = ConnectionRegistry::new();
         let user = UserId::new("u1");
-        let (_conn, mut rx) = registry.register(&user);
+        let (_conn, mut rx) = registry.register(&user).expect("注册成功");
 
         registry.send_to_users(
             std::slice::from_ref(&user),
@@ -151,8 +183,8 @@ mod tests {
     async fn multiple_connections_for_same_user_each_get_a_copy() {
         let registry = ConnectionRegistry::new();
         let user = UserId::new("u1");
-        let (_a, mut rx_a) = registry.register(&user);
-        let (_b, mut rx_b) = registry.register(&user);
+        let (_a, mut rx_a) = registry.register(&user).expect("注册成功");
+        let (_b, mut rx_b) = registry.register(&user).expect("注册成功");
         assert_eq!(registry.count_for_user(&user), 2);
 
         registry.send_to_users(std::slice::from_ref(&user), &serde_json::json!({"n": 1}));
@@ -164,7 +196,7 @@ mod tests {
     async fn unregister_stops_delivery() {
         let registry = ConnectionRegistry::new();
         let user = UserId::new("u1");
-        let (conn, mut rx) = registry.register(&user);
+        let (conn, mut rx) = registry.register(&user).expect("注册成功");
         registry.unregister(&user, &conn);
         assert_eq!(registry.count_for_user(&user), 0);
 
@@ -177,7 +209,7 @@ mod tests {
     async fn double_unregister_is_safe() {
         let registry = ConnectionRegistry::new();
         let user = UserId::new("u1");
-        let (conn, _rx) = registry.register(&user);
+        let (conn, _rx) = registry.register(&user).expect("注册成功");
         registry.unregister(&user, &conn);
         registry.unregister(&user, &conn);
         assert_eq!(registry.connection_count(), 0);
@@ -187,7 +219,7 @@ mod tests {
     async fn dead_connections_are_cleaned_up() {
         let registry = ConnectionRegistry::new();
         let user = UserId::new("u1");
-        let (conn, rx) = registry.register(&user);
+        let (conn, rx) = registry.register(&user).expect("注册成功");
         drop(rx); // 模拟客户端断开
 
         registry.send_to_users(std::slice::from_ref(&user), &serde_json::json!({"n": 1}));
@@ -201,8 +233,42 @@ mod tests {
     #[tokio::test]
     async fn unknown_user_gets_nothing() {
         let registry = ConnectionRegistry::new();
-        let (_conn, mut rx) = registry.register(&UserId::new("u1"));
+        let (_conn, mut rx) = registry
+            .register(&UserId::new("u1"))
+            .expect("注册成功");
         registry.send_to_users(&[UserId::new("nobody")], &serde_json::json!({"n": 1}));
         assert!(rx.try_recv().is_err());
+    }
+
+    /// 连上但不读的客户端：队列攒满就断开，而不是无限缓冲。
+    #[tokio::test]
+    async fn slow_connection_is_dropped_instead_of_buffering_forever() {
+        let registry = ConnectionRegistry::new();
+        let user = UserId::new("u1");
+        // 故意不读 `_rx`
+        let (_conn, _rx) = registry.register(&user).expect("注册成功");
+
+        for _ in 0..=QUEUE_DEPTH {
+            registry.send_to_users(std::slice::from_ref(&user), &serde_json::json!({"n": 1}));
+        }
+
+        assert_eq!(
+            registry.count_for_user(&user),
+            0,
+            "队列满之后应该被清出注册表"
+        );
+    }
+
+    /// 单用户连接数有上限，超过就拒绝。
+    #[tokio::test]
+    async fn connection_count_per_user_is_capped() {
+        let registry = ConnectionRegistry::new();
+        let user = UserId::new("u1");
+
+        for _ in 0..MAX_CONNECTIONS_PER_USER {
+            assert!(registry.register(&user).is_some());
+        }
+        assert!(registry.register(&user).is_none());
+        assert_eq!(registry.count_for_user(&user), MAX_CONNECTIONS_PER_USER);
     }
 }

@@ -31,6 +31,18 @@ pub mod auth {
     /// agent 的 password_hash 是「重置 token 用的密码」，不是登录密码。
     /// 单独一个码让客户端能给出准确提示，而不是笼统的「密码错误」。
     pub const AGENT_CANNOT_LOGIN: &str = "auth.agent_cannot_login";
+
+    /// 同一个用户名连续输错密码太多次，暂时锁定。
+    pub const TOO_MANY_ATTEMPTS: &str = "auth.too_many_attempts";
+}
+
+/// 实时连接（WebSocket）。
+pub mod ws {
+    /// 同一个用户的连接数超过上限。
+    ///
+    /// 上限见 `connection_registry::MAX_CONNECTIONS_PER_USER`。手机 + 网页 +
+    /// CLI 适配器几条就够，超过说明有人想靠开连接占资源。
+    pub const TOO_MANY_CONNECTIONS: &str = "ws.too_many_connections";
 }
 
 /// 会话权限。

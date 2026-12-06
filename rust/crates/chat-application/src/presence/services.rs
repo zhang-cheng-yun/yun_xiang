@@ -4,13 +4,11 @@ use std::sync::Arc;
 
 use chat_capability::read_store::ReadPosition;
 use chat_capability::{Clock, ConversationStore, Event, EventBus, ReadStore};
-use chat_common::error_codes::conv;
-use chat_common::errors::{AppError, Result};
-use chat_domain::conversation::permissions::can_read;
+use chat_common::errors::Result;
 use chat_domain::presence::rules::validate_seq;
 use chat_domain::shared::{ConversationId, UserId};
 
-use crate::shared::{active_member_ids, require_active, require_conversation};
+use crate::shared::{active_member_ids, require_active, require_conversation, require_membership};
 
 pub struct MarkRead {
     convs: Arc<dyn ConversationStore>,
@@ -107,10 +105,7 @@ impl GetReadPositions {
         conversation_id: &ConversationId,
     ) -> Result<Vec<ReadPosition>> {
         let _conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
-        let membership = self.convs.get_membership(conversation_id, actor_id).await?;
-        if !can_read(membership.as_ref()) {
-            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
-        }
+        let _ = require_membership(self.convs.as_ref(), conversation_id, actor_id).await?;
         self.reads.list_for_conversation(conversation_id).await
     }
 }

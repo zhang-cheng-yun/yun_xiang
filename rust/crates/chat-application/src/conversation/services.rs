@@ -18,7 +18,7 @@ use chat_capability::{
 use chat_common::error_codes::{conv, friend, user};
 use chat_common::errors::{AppError, Result};
 use chat_domain::conversation::permissions::{
-    can_dissolve, can_invite, can_kick, can_read, can_rename, can_set_role, direct_key_for,
+    can_dissolve, can_invite, can_kick, can_rename, can_set_role, direct_key_for,
 };
 use chat_domain::conversation::{
     Conversation, ConversationKind, HistoryVisibility, MemberRole, Membership, Visibility,
@@ -28,7 +28,7 @@ use chat_domain::identity::{User, UserKind};
 use chat_domain::messaging::Message;
 use chat_domain::shared::{ConversationId, UserId};
 
-use crate::shared::{active_member_ids, require_conversation};
+use crate::shared::{active_member_ids, require_conversation, require_membership};
 
 const TITLE_MAX: usize = 50;
 
@@ -1041,10 +1041,9 @@ impl HideConversation {
     ) -> Result<()> {
         let conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
 
-        let membership = self.convs.get_membership(conversation_id, actor_id).await?;
-        if !can_read(membership.as_ref()) {
-            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
-        }
+        // 有成员记录就能删（含已退出）——和 can_read 等价，
+        // 错误文案也只在 require_membership 里维护一份。
+        let _ = require_membership(self.convs.as_ref(), conversation_id, actor_id).await?;
 
         if !conversation.is_dissolved() {
             return Err(AppError::conflict(
@@ -1081,10 +1080,7 @@ impl GetConversation {
         conversation_id: &ConversationId,
     ) -> Result<ConversationDetail> {
         let conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
-        let membership = self.convs.get_membership(conversation_id, actor_id).await?;
-        if !can_read(membership.as_ref()) {
-            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
-        }
+        let _ = require_membership(self.convs.as_ref(), conversation_id, actor_id).await?;
 
         // active_only = false：详情页要显示「谁曾经在这个群里」
         let mut members = Vec::new();

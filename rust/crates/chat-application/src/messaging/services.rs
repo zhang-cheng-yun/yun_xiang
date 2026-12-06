@@ -15,7 +15,7 @@ use chat_capability::{
 use chat_common::error_codes::{conv, msg};
 use chat_common::errors::{AppError, Result};
 use chat_common::Limits;
-use chat_domain::conversation::permissions::{can_read, can_send};
+use chat_domain::conversation::permissions::can_send;
 use chat_domain::conversation::HistoryVisibility;
 use chat_domain::interaction::rules::scope_key_for;
 use chat_domain::messaging::rules::{history_window, normalize_draft};
@@ -23,7 +23,7 @@ use chat_domain::messaging::{Message, MessageDraft, MessageKind};
 use chat_domain::shared::{ConversationId, MessageId, UserId};
 use serde_json::Value;
 
-use crate::shared::{active_member_ids, require_conversation};
+use crate::shared::{active_member_ids, require_conversation, require_membership};
 
 /// 消息 + 当前用户视角下的交互状态。
 ///
@@ -161,10 +161,11 @@ impl ListHistory {
         limit: i64,
     ) -> Result<Vec<MessageView>> {
         let conversation = require_conversation(self.convs.as_ref(), conversation_id).await?;
-        let membership = self.convs.get_membership(conversation_id, actor_id).await?;
-        if !can_read(membership.as_ref()) {
-            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
-        }
+        // 读历史要求「有成员记录」，已退出的成员也能读（保留只读历史）。
+        // 后面的 since_ts / until_ts 还要用这份 membership，所以包一层 Some。
+        let membership = Some(
+            require_membership(self.convs.as_ref(), conversation_id, actor_id).await?,
+        );
 
         // before_seq 也要挡负数——否则 seq < -1 什么都查不到，
         // 用户看到的是「消息全没了」而不是一个参数错误。
@@ -274,13 +275,9 @@ impl GetMessage {
             None => return Err(AppError::not_found(msg::NOT_FOUND, "消息不存在")),
         };
 
-        let membership = self
-            .convs
-            .get_membership(&message.conversation_id, actor_id)
-            .await?;
-        if !can_read(membership.as_ref()) {
-            return Err(AppError::forbidden(conv::NOT_MEMBER, "你不在这个会话里"));
-        }
+        let membership = Some(
+            require_membership(self.convs.as_ref(), &message.conversation_id, actor_id).await?,
+        );
 
         // 单条消息也要受同样的边界：已退出的人只能读退群前的那部分。
         // 否则他只要记住一个消息 id，就能绕过历史接口一直读新的。

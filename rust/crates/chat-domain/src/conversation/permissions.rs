@@ -34,17 +34,24 @@ pub fn can_send(membership: Option<&Membership>, conversation: &Conversation) ->
     }
 }
 
-/// 能拉人的条件：和能发消息一致。
+/// 能拉人的条件：是群聊，且能发消息。
+///
+/// ## 为什么私聊不能拉人
+///
+/// 私聊的存在前提是「一对一」——`direct_key` 的唯一约束就是按这个前提建的。
+/// 一旦允许往私聊里加人，这个会话就变成了三人私聊：`peer()` 只能随便挑一个
+/// 当「对方」，标题、已读、推送对象全都会错。要多人聊天就建群。
 ///
 /// 第一阶段不做「只有管理员能拉人」的限制。理由是这类小群如果每次拉人都
 /// 要找管理员，用起来很别扭。以后要收紧，只改这一个函数。
 pub fn can_invite(membership: Option<&Membership>, conversation: &Conversation) -> bool {
-    can_send(membership, conversation)
+    conversation.kind == ConversationKind::Group && can_send(membership, conversation)
 }
 
 /// 能踢人的条件。
 ///
 /// 规则：
+/// - 只有群聊能踢人（私聊没有「踢」这回事，走「退出」）；
 /// - 群主可以踢管理员和普通成员；
 /// - 管理员只能踢普通成员；
 /// - 不能踢自己（自己走用「退出」）；
@@ -57,7 +64,7 @@ pub fn can_kick(
     let (Some(actor), Some(target)) = (actor, target) else {
         return false;
     };
-    if conversation.is_dissolved() {
+    if conversation.kind != ConversationKind::Group || conversation.is_dissolved() {
         return false;
     }
     if !actor.is_active() || !target.is_active() {
@@ -73,7 +80,7 @@ pub fn can_kick(
     }
 }
 
-/// 能改角色（含转让群主）的条件：只有群主能改，且不能改自己。
+/// 能改角色（含转让群主）的条件：只有群聊的群主能改，且不能改自己。
 pub fn can_set_role(
     actor: Option<&Membership>,
     target: Option<&Membership>,
@@ -82,7 +89,7 @@ pub fn can_set_role(
     let (Some(actor), Some(target)) = (actor, target) else {
         return false;
     };
-    if conversation.is_dissolved() {
+    if conversation.kind != ConversationKind::Group || conversation.is_dissolved() {
         return false;
     }
     if !actor.is_active() || !target.is_active() {
@@ -123,10 +130,19 @@ pub fn can_configure_agent(
     is_at_least(actor.role, MemberRole::Admin)
 }
 
-/// 能解散的条件：群主，且会话还没解散。
+/// 能解散的条件：群聊的群主，且会话还没解散。
+///
+/// 私聊不能解散——「解散」在客户端是删掉整个会话的语义，私聊一旦解散，
+/// 两个人就再也开不出新的私聊（`direct_key` 还在，创建时会直接返回这条
+/// 已解散的会话），等于永久断交。
 pub fn can_dissolve(actor: Option<&Membership>, conversation: &Conversation) -> bool {
     match actor {
-        Some(m) => m.is_active() && m.role == MemberRole::Owner && !conversation.is_dissolved(),
+        Some(m) => {
+            conversation.kind == ConversationKind::Group
+                && m.is_active()
+                && m.role == MemberRole::Owner
+                && !conversation.is_dissolved()
+        }
         None => false,
     }
 }
@@ -360,5 +376,33 @@ mod tests {
         assert_eq!(direct_key_for(&a, &b), direct_key_for(&b, &a));
         assert_eq!(direct_key_for(&a, &b), "01AAA|01BBB");
         assert_eq!(direct_key_for(&b, &a), "01AAA|01BBB");
+    }
+
+    /// 私聊不能被当成群管理：拉人、踢人、改角色、解散都必须拒绝。
+    ///
+    /// 之前这四个函数只看角色，私聊创建者是 `owner`，于是他能往私聊里加
+    /// 第三人（对方能看到全部历史）、能把对方踢出去、甚至能「解散」私聊。
+    #[test]
+    fn direct_conversation_has_no_group_management() {
+        let mut conv = conversation(false);
+        conv.kind = ConversationKind::Direct;
+        conv.title = None;
+        conv.direct_key = Some("01AAA|01BBB".to_string());
+
+        let owner = member("u1", MemberRole::Owner, false);
+        let other = member("u2", MemberRole::Member, false);
+        let stranger = member("u3", MemberRole::Member, false);
+
+        // 能读、能发——只是没有管理动作
+        assert!(can_read(Some(&owner)));
+        assert!(can_send(Some(&owner), &conv));
+
+        assert!(!can_invite(Some(&owner), &conv));
+        assert!(!can_kick(Some(&owner), Some(&other), &conv));
+        assert!(!can_set_role(Some(&owner), Some(&other), &conv));
+        assert!(!can_dissolve(Some(&owner), &conv));
+
+        // 陌生人当然也不行
+        assert!(!can_invite(Some(&stranger), &conv));
     }
 }

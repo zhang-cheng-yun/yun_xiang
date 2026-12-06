@@ -94,30 +94,22 @@ class AgentsViewModel(
     fun refresh() {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            try {
-                val json = api.listAgents()
-                val agents = json["agents"]?.jsonArray?.mapNotNull { item ->
-                    // 服务端返回 {agents: [{user: {...}}]}
-                    //
-                    // `item.jsonObject["user"]` 的类型是 `JsonElement?`，
-                    // 而 `toUser()` 是 `JsonObject` 的扩展函数，所以要
-                    // 先 `as? JsonObject` 转一下。转不了就是数据格式不对，
-                    // mapNotNull 会把这个元素丢掉而不是崩掉。
-                    (item.jsonObject["user"] as? JsonObject)?.toUser()
-                } ?: emptyList()
+            val json = runApi(
+                onError = { msg -> _state.update { it.copy(loading = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.listAgents() } ?: return@launch
 
-                _state.update { it.copy(agents = agents, loading = false, error = null) }
-            } catch (e: ApiException) {
-                if (e.isAuthError) {
-                    onAuthFailed()
-                    return@launch
-                }
-                _state.update { it.copy(loading = false, error = e.friendly()) }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(loading = false, error = e.message) }
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = "读取失败：${e.message}") }
-            }
+            val agents = json["agents"]?.jsonArray?.mapNotNull { item ->
+                // 服务端返回 {agents: [{user: {...}}]}
+                //
+                // `item.jsonObject["user"]` 的类型是 `JsonElement?`，
+                // 而 `toUser()` 是 `JsonObject` 的扩展函数，所以要
+                // 先 `as? JsonObject` 转一下。转不了就是数据格式不对，
+                // mapNotNull 会把这个元素丢掉而不是崩掉。
+                (item.jsonObject["user"] as? JsonObject)?.toUser()
+            } ?: emptyList()
+
+            _state.update { it.copy(agents = agents, loading = false, error = null) }
         }
     }
 

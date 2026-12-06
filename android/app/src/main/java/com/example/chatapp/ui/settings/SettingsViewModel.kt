@@ -85,36 +85,29 @@ class SettingsViewModel(
         _state.update { it.copy(loading = true, error = null) }
 
         viewModelScope.launch {
-            try {
-                val prefs = api.preferences()
-                val grants = api.grants()
+            val (prefs, grants) = runApi(
+                onError = { msg -> _state.update { it.copy(loading = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.preferences() to api.grants() } ?: return@launch
 
-                val prefMap = objOf(prefs["preferences"])
-                val keys = prefMap?.keys?.toList().orEmpty()
+            val prefMap = objOf(prefs["preferences"])
+            val keys = prefMap?.keys?.toList().orEmpty()
 
-                // 服务端返回 {items: [{id, handle, display_name}], agents: [id], agent_ids: [id]}。
-                // 优先用 items（有名字），没有就退回 agents 的 ID。
-                val granted = parseGrantedAgents(grants)
+            // 服务端返回 {items: [{id, handle, display_name}], agents: [id], agent_ids: [id]}。
+            // 优先用 items（有名字），没有就退回 agents 的 ID。
+            val granted = parseGrantedAgents(grants)
 
-                val selected = _state.value.selectedKey
-                val currentValue = prefMap?.get(selected)?.let { prettyJson(it.toString()) } ?: "{}"
+            val selected = _state.value.selectedKey
+            val currentValue = prefMap?.get(selected)?.let { prettyJson(it.toString()) } ?: "{}"
 
-                _state.update {
-                    it.copy(
-                        loading = false,
-                        preferenceKeys = keys,
-                        valueText = currentValue,
-                        grants = granted,
-                        error = null,
-                    )
-                }
-            } catch (e: NetworkException) {
-                _state.update { it.copy(loading = false, error = "连不上服务器：${e.message}") }
-            } catch (e: ApiException) {
-                if (e.isAuthError) onAuthFailed()
-                else _state.update { it.copy(loading = false, error = e.displayMessage()) }
-            } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "未知错误") }
+            _state.update {
+                it.copy(
+                    loading = false,
+                    preferenceKeys = keys,
+                    valueText = currentValue,
+                    grants = granted,
+                    error = null,
+                )
             }
         }
     }

@@ -418,6 +418,34 @@ class ChatViewModel(
     /** 由 RootScreen 注入：真正发 typing 的函数。 */
     var onTyping: ((String) -> Unit)? = null
 
+    /**
+     * 在输入框末尾插入 `@某人 `。
+     *
+     * ## 为什么不处理「插入到光标位置」
+     *
+     * Compose 的 `OutlinedTextField` 要拿到光标位置得用 `TextFieldValue`
+     * 而不是 `String`。那会把整个输入框的状态类型换掉，改动面很大。
+     *
+     * 实际使用中，「长按头像 @ 人」几乎总是发生在**刚开始打这句话**的
+     * 时候（要 @ 谁通常是想先叫他）。插到末尾符合这个习惯。
+     *
+     * 真要插到光标位置的话，得把 `input: String` 改成
+     * `TextFieldValue`，然后 `selection.start` 就是插入点。
+     *
+     * ## 为什么用 handle 而不是显示名
+     *
+     * handle 唯一、不会重名、不能改。显示名可以重复（两个人都叫「小明」），
+     * 而且随时能改——写进消息里就固化了，以后改名会让人看不懂。
+     */
+    fun appendMention(user: User) {
+        _state.update { current ->
+            val cur = current.input
+            // 前面有内容且不以空格结尾时补一个空格，避免拼成 "你好@alice"
+            val sep = if (cur.isEmpty() || cur.endsWith(" ")) "" else " "
+            current.copy(input = cur + sep + "@${user.handle} ")
+        }
+    }
+
     /** 发消息。 */
     fun send() {
         val text = _state.value.input.trim()

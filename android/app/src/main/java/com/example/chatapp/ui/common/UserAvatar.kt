@@ -59,8 +59,11 @@ fun UserAvatar(
     size: Dp = 44.dp,
     /** 群聊用这个，传 true 时忽略 user 显示群图标。 */
     isGroup: Boolean = false,
+    /** 外部加的修饰符。用来挂手势（比如聊天页长按头像 @ 人）。 */
+    modifier: Modifier = Modifier,
 ) {
     if (isGroup) {
+        // 群头像不支持手势：它代表「这个会话」，没有具体的人可以 @
         GroupAvatar(size)
         return
     }
@@ -71,7 +74,7 @@ fun UserAvatar(
             model = url,
             contentDescription = user.displayName,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
+            modifier = modifier
                 .size(size)
                 .clip(CircleShape)
                 .background(
@@ -89,14 +92,20 @@ fun UserAvatar(
         letter = user?.displayName?.firstOrNull()?.uppercase() ?: "?",
         background = user?.let { avatarColor(it.handle) } ?: Color(0xFF9E9E9E),
         size = size,
+        modifier = modifier,
     )
 }
 
 /** 首字母头像。 */
 @Composable
-private fun LetterAvatar(letter: String, background: Color, size: Dp) {
+private fun LetterAvatar(
+    letter: String,
+    background: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .background(background, CircleShape),
         contentAlignment = Alignment.Center,

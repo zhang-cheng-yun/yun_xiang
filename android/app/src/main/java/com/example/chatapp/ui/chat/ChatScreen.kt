@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -358,6 +360,7 @@ fun ChatScreen(
                                 //
                                 // 冻结只是「不能点」，外观不变——用户不该觉得旧消息坏了。
                                 frozen = message.id != latestRichId,
+                                onMention = vm::appendMention,
                             )
                         }
                     }
@@ -426,6 +429,7 @@ fun ChatScreen(
  * 这时 [UserAvatar] 会画一个灰色的「?」圆圈。**不会因为查不到就不画**——
  * 留下空白会让气泡位置跳动，加载完又跳回来。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     message: ChatMessageView,
@@ -435,6 +439,8 @@ private fun MessageBubble(
     onImageClick: (String) -> Unit,
     onRichAction: (messageId: String, type: String, payload: Map<String, String>) -> Unit = { _, _, _ -> },
     frozen: Boolean = false,
+    /** 长按对方头像时调用，用来 @ 人。 */
+    onMention: (User) -> Unit = {},
 ) {
     // 富消息的卡片自己有背景和圆角，不需要外面再套一层气泡。
     // 所以走独立的渲染分支，宽度也放宽（卡片里常有表格，280dp 太窄）。
@@ -469,9 +475,23 @@ private fun MessageBubble(
         horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {
-        // 别人的头像在左边
+        // 别人的头像在左边。
+        //
+        // 长按可以 @ 这个人（和 QQ 一致）。sender 为 null 时不挂手势——
+        // 那说明成员表还没加载完或者这人已退群，@ 一个未知目标没有意义。
         if (!isMine) {
-            UserAvatar(user = sender, size = 36.dp)
+            UserAvatar(
+                user = sender,
+                size = 36.dp,
+                modifier = if (sender != null) {
+                    Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = { onMention(sender) },
+                    )
+                } else {
+                    Modifier
+                },
+            )
             Spacer(Modifier.width(8.dp))
         }
 

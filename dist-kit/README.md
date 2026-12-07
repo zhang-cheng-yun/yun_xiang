@@ -251,15 +251,16 @@ curl -X PATCH http://chat.example.com:8001/api/me \
 
 | 内容 | 来源 |
 |---|---|
-| `README.md` / `QUICKSTART.md` / `BUILD.md` / `docs/` | 仓库提交 `465972d`（2026-12-06） |
+| `README.md` / `QUICKSTART.md` / `BUILD.md` / `docs/` | 仓库提交 `fcc5654`（2026-12-07） |
 | `src/`（完整 Rust 源码） | 同上 |
 | `agent_bridge.py` | 同上 |
 | `bin/chat.exe`（Windows x86_64） | 同上，同一次构建 |
-| `bin/chat`（Linux aarch64） | **2026-12-02 的构建**，未随这次更新 |
+| `bin/chat`（Linux aarch64） | 同上，在树莓派上编译（2026-12-07） |
 
-`bin/chat` 是在树莓派上编的。打包这台机器没有 aarch64 交叉工具链，所以它
-没有包含 2026-12-06 那批内部重构——那批改的是代码组织（删死代码、合并重复），
-**命令行参数和输出格式没有变**，因此把它当同版本用没有行为差异。
+两个二进制都由 `src/` 里这份源码编译而来，没有版本差异。
 
-如果你要严格同版本，或者你的机器不是 x86_64 Windows / aarch64 Linux，
-按 `BUILD.md` 用 `src/` 自己编一遍即可（源码是全的）。
+编译时用了 `--remap-path-prefix`，所以二进制里不会带上编译机器的用户名和
+家目录路径。
+
+如果你的机器不是 x86_64 Windows / aarch64 Linux（比如 x86_64 Linux 服务器、
+macOS、Windows ARM），按 `BUILD.md` 用 `src/` 自己编一遍即可（源码是全的）。

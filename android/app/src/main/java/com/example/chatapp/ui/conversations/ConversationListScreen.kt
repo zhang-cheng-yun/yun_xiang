@@ -299,10 +299,19 @@ private fun SwipeableConversationRow(
             },
     ) {
         // 底层：删除按钮。内容盖在上面，往左推才露出来。
+        //
+        // 这块区域**必须自己可点击**：用户滑开之后最自然的动作是去点那两个字
+        // （「删除记录」/「删除群」），而它属于背景层，不在上面那行的范围内。
+        // 之前只有上层那一行挂了点击处理，于是点红色区域毫无反应——看起来像
+        // 「删除功能没做」。
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(MaterialTheme.colorScheme.errorContainer)
+                .clickable {
+                    onRequestDelete()
+                    offsetX = 0f
+                }
                 .padding(end = 24.dp),
             contentAlignment = Alignment.CenterEnd,
         ) {

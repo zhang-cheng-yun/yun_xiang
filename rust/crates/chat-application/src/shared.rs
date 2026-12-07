@@ -11,11 +11,29 @@
 //! 这里**只放纯查询和前置校验**，不放任何业务判断（谁能做什么）——那在
 //! `chat-domain::conversation::permissions`。
 
-use chat_capability::ConversationStore;
+use chat_capability::{ConversationHide, ConversationStore};
 use chat_common::error_codes::conv;
 use chat_common::errors::{AppError, Result};
 use chat_domain::conversation::{Conversation, Membership};
 use chat_domain::shared::{ConversationId, UserId};
+
+/// 这条会话是否该从「我的会话列表」里隐藏。
+///
+/// 两种删除方式：
+///
+/// - `hidden_entirely`（「删除会话」）→ 永远不显示
+/// - `hidden_before_seq`（「删除聊天记录」）→ 最后一条消息的 seq 没超过隐藏线
+///   就不显示；超过了说明有新消息，会话回来
+///
+/// **`latest_seq` 在会话没有任何消息时传 0**。空会话的隐藏线也是 0，
+/// `0 <= 0` 成立，所以「删除记录」对空会话同样生效；等第一条消息（seq = 1）
+/// 出现就自动回来。这个边界之前漏了，表现为「空群删了没反应，一刷新又回来」。
+pub fn hidden_from_list(hide: Option<&ConversationHide>, latest_seq: i64) -> bool {
+    match hide {
+        None => false,
+        Some(h) => h.hidden_entirely || latest_seq <= h.hidden_before_seq,
+    }
+}
 
 /// 按 ID 取会话，不存在就报 `conv.not_found`。
 pub async fn require_conversation(
@@ -242,5 +260,33 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, conv::NOT_MEMBER);
+    }
+
+    /// 空会话（没有任何消息）删了聊天记录后必须从列表消失；
+    /// 等第一条消息进来再自动回来。这是「删了没反应、一刷新又回来」那个 bug。
+    #[test]
+    fn empty_conversation_can_be_hidden_from_list() {
+        let mut hide = ConversationHide::none(
+            UserId::new("u1"),
+            ConversationId::new("c1"),
+        );
+        // 空会话：隐藏线是 0，没有消息时 latest_seq 按 0 算
+        assert_eq!(hide.hidden_before_seq, 0);
+        assert!(hidden_from_list(Some(&hide), 0), "空会话应该被隐藏");
+
+        // 来了第一条消息（seq = 1）→ 会话回来
+        assert!(!hidden_from_list(Some(&hide), 1), "有新消息应该重新出现");
+
+        // 删掉 3 条（隐藏线 = 3）→ 消息 1..=3 都不显示，seq 4 才回来
+        hide.hidden_before_seq = 3;
+        assert!(hidden_from_list(Some(&hide), 3));
+        assert!(!hidden_from_list(Some(&hide), 4));
+
+        // 「删除会话」是永久隐藏，与消息无关
+        hide.hidden_entirely = true;
+        assert!(hidden_from_list(Some(&hide), 999));
+
+        // 没有隐藏记录 → 不隐藏
+        assert!(!hidden_from_list(None, 0));
     }
 }

@@ -27,7 +27,9 @@ use chat_domain::identity::{User, UserKind};
 use chat_domain::messaging::Message;
 use chat_domain::shared::{ConversationId, UserId};
 
-use crate::shared::{active_member_ids, require_conversation, require_membership};
+use crate::shared::{
+    active_member_ids, hidden_from_list, require_conversation, require_membership,
+};
 
 const TITLE_MAX: usize = 50;
 
@@ -836,21 +838,21 @@ impl ListConversations {
             // 隐藏记录：两种删除方式各自过滤
             let hide = self.hides.get(actor_id, &conversation.id).await?;
 
-            // 「删除会话」——彻底不显示
-            if hide.as_ref().map(|h| h.hidden_entirely).unwrap_or(false) {
-                continue;
-            }
-
             // 「删除聊天记录」——隐藏到某个 seq。
             //
             // 判断依据是「最后一条消息的 seq 有没有超过隐藏线」：
             //   - 没超过 → 说明删完之后没有新消息，整条会话不该出现
             //   - 超过了 → 有新消息了，会话重新出现（但老消息仍然对他不可见，
             //              这个过滤在 ListHistory 里做）
-            if let (Some(h), Some(latest)) = (hide.as_ref(), last.as_ref()) {
-                if latest.seq <= h.hidden_before_seq {
-                    continue;
-                }
+            //
+            // 没有任何消息时按 seq = 0 算：空会话（刚建群、还没人说话）的
+            // 隐藏线也是 0，`0 <= 0` 成立 → 会话消失；等第一条消息（seq = 1）
+            // 出现就自动回来。之前这里只在「有最后一条消息」时才过滤，于是
+            // 「删除记录」对空会话完全不起作用——客户端乐观地移除了行，
+            // 一刷新又回来。
+            let latest_seq = last.as_ref().map(|m| m.seq).unwrap_or(0);
+            if hidden_from_list(hide.as_ref(), latest_seq) {
+                continue;
             }
 
             let position = self.reads.get(actor_id, &conversation.id).await?;

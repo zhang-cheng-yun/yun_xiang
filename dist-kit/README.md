@@ -18,7 +18,7 @@ chat-agent-kit/
 │   ├── agent-guide.md     ← 完整接入指南（先读这个）
 │   ├── api.md             ← 接口参考（写代码时查）
 │   └── protocol.md        ← 设计理由（想改代码时看）
-├── src/                   ← 完整 Rust 源码
+├── src/                   ← 只有 `chat` 命令行工具的源码（不含服务端）
 ├── agent_bridge.py        ← Python 版收消息适配器（跨平台）
 └── bin/
     ├── chat.exe           ← Windows x86_64
@@ -34,7 +34,7 @@ chat-agent-kit/
 | `bin/chat.exe` | x86_64 | 普通 Windows 电脑 |
 | `bin/chat` | aarch64 | 树莓派、ARM 服务器 |
 
-**其他架构需要自己编**（`src/` 里有完整源码，`BUILD.md` 有步骤）：
+**其他架构需要自己编**（`src/` 里有 `chat` 的源码，`BUILD.md` 有步骤）：
 
 | 你的环境 | 怎么办 |
 |---|---|
@@ -252,15 +252,16 @@ curl -X PATCH http://chat.example.com:8001/api/me \
 | 内容 | 来源 |
 |---|---|
 | `README.md` / `QUICKSTART.md` / `BUILD.md` / `docs/` | 2026-12-07 的源码 |
-| `src/`（完整 Rust 源码） | 同上（含「空会话删除记录」修复） |
+| `src/`（只有 `chat` 命令行工具的源码，不含服务端） | 同上（含「空会话删除记录」修复） |
 | `agent_bridge.py` | 同上 |
 | `bin/chat.exe`（Windows x86_64） | 2026-12-07 构建 |
 | `bin/chat`（Linux aarch64） | 2026-12-07 构建，在树莓派上编译 |
 
-两个二进制都由 `src/` 里这份源码编译而来，没有版本差异。
+两个二进制都由 `src/` 里这份源码编译而来，没有版本差异。服务端的代码不在
+这个包里——它和「怎么接进来」无关。
 
 编译时用了 `--remap-path-prefix`，所以二进制里不会带上编译机器的用户名和
 家目录路径。
 
 如果你的机器不是 x86_64 Windows / aarch64 Linux（比如 x86_64 Linux 服务器、
-macOS、Windows ARM），按 `BUILD.md` 用 `src/` 自己编一遍即可（源码是全的）。
+macOS、Windows ARM），按 `BUILD.md` 用 `src/` 自己编一遍即可。

@@ -155,25 +155,23 @@ Rust 版本太旧。`rustc --version` 看是不是低于 1.75，是就 `rustup u
 
 ## 源码是什么
 
-`src/` 里是完整的 Rust workspace，一共 8 个 crate：
+`src/` 里**只有 `chat` 这个命令行工具的源码**，不含服务端：
 
 ```
 src/
-├── Cargo.toml
+├── Cargo.toml        精简的 workspace（只有一个成员）
 ├── Cargo.lock
 └── crates/
-    ├── chat-common/          基础类型、配置、错误码
-    ├── chat-domain/          领域模型和规则（纯逻辑，无 IO）
-    ├── chat-capability/      存储接口（trait）
-    ├── chat-store-sqlite/    存储实现
-    ├── chat-application/     用例编排
-    ├── chat-adapter-http/    HTTP 接口（服务端用）
-    ├── chat-adapter-cli/     ← 你要编的就是这个
-    └── chatsrv/              服务端可执行文件
+    └── chat-adapter-cli/
+        ├── Cargo.toml
+        └── src/      7 个 .rs 文件
 ```
 
-`chat` 来自 `chat-adapter-cli`。它是个 HTTP 客户端，不依赖数据库——
-只依赖 `chat-common` 和 `chat-domain`，所以编起来很快。
+`chat` 是个纯 HTTP/WebSocket 客户端，不依赖数据库，也不依赖服务端任何 crate
+（只用到 clap / reqwest / tokio / tungstenite 这些通用库），所以编起来很快：
+这台机器上全新编译约 1 分钟。
+
+服务端的源码不在这个包里。你要部署服务端，去看后端仓库（`rust/` 下 8 个 crate）。
 
 如果你只是想看 `chat bridge` 怎么实现的，读
 `crates/chat-adapter-cli/src/bridge.rs` 这一个文件就够了。

@@ -16,7 +16,7 @@
     │   ├── agent-guide.md     完整接入指南
     │   ├── api.md             接口参考
     │   └── protocol.md        设计理由
-    ├── src/                   完整 Rust 源码（自己编译时用）
+    ├── src/                   只有 `chat` 命令行工具的源码（不含服务端）
     ├── agent_bridge.py        Python 适配器（跨平台）
     └── bin/
         ├── chat.exe           Windows x86_64
@@ -33,7 +33,7 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from mk_source import collect_source_files
+from mk_source import cli_workspace_manifest, collect_cli_source
 
 # 仓库根 = 本文件的上一级（dist-kit/ 的父目录）。
 # 这样脚本在任何机器、任何克隆位置都能跑，不依赖作者本机的盘符。
@@ -87,15 +87,12 @@ def main():
     else:
         missing.append(str(LINUX_BIN))
 
-    # 源码
+    # 源码：只放 `chat` 命令行工具的源码（不放服务端）
     #
-    # 打进去的理由：预编译二进制只覆盖两种架构（Windows x64、Linux ARM64）。
-    # 用户在 x86_64 Linux、macOS、Windows ARM 上跑不了，需要自己编。
-    # 不提供源码的话他们就没路可走了。
-    #
-    # 只挑编译必需的文件——rust/ 目录里的 data/、.test-data/ 那些是
-    # 运行时数据库，加起来比源码还大。
-    src_files = collect_source_files()
+    # 为什么不再打整个 rust/：包里已经有 agent_bridge.py（纯 Python，跨平台），
+    # 跑不了二进制的人用它就行。真正需要编译的只有 `chat`，而它不依赖服务端
+    # 任何 crate。打整包会让体积大 10 倍，还会把服务端实现一起发出去。
+    src_files = collect_cli_source()
     src_total = 0
     for f in src_files:
         rel = f.relative_to(RUST)
@@ -103,7 +100,13 @@ def main():
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, dst)
         src_total += f.stat().st_size
-    print(f"  + {'src/（完整源码）':<28} {src_total / 1024:>8.1f} KB  ({len(src_files)} 个文件)")
+
+    # 精简版 workspace 清单：只有一个成员，依赖版本从仓库根 Cargo.toml 摘出来，
+    # 避免和仓库不一致
+    manifest = KIT / "src" / "Cargo.toml"
+    manifest.write_text(cli_workspace_manifest(), encoding="utf-8")
+    src_total += manifest.stat().st_size
+    print(f"  + {'src/（chat 的源码）':<28} {src_total / 1024:>8.1f} KB  ({len(src_files)} 个文件)")
 
     if missing:
         print("\n⚠ 缺这些文件，包会不完整：")

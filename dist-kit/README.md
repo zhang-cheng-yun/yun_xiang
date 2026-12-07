@@ -251,11 +251,11 @@ curl -X PATCH http://chat.example.com:8001/api/me \
 
 | 内容 | 来源 |
 |---|---|
-| `README.md` / `QUICKSTART.md` / `BUILD.md` / `docs/` | 仓库提交 `fcc5654`（2026-12-07） |
-| `src/`（完整 Rust 源码） | 同上 |
+| `README.md` / `QUICKSTART.md` / `BUILD.md` / `docs/` | 2026-12-07 的源码 |
+| `src/`（完整 Rust 源码） | 同上（含「空会话删除记录」修复） |
 | `agent_bridge.py` | 同上 |
-| `bin/chat.exe`（Windows x86_64） | 同上，同一次构建 |
-| `bin/chat`（Linux aarch64） | 同上，在树莓派上编译（2026-12-07） |
+| `bin/chat.exe`（Windows x86_64） | 2026-12-07 构建 |
+| `bin/chat`（Linux aarch64） | 2026-12-07 构建，在树莓派上编译 |
 
 两个二进制都由 `src/` 里这份源码编译而来，没有版本差异。
 

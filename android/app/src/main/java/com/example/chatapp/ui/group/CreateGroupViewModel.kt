@@ -1,0 +1,139 @@
+package com.example.chatapp.ui.group
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.chatapp.data.model.User
+import com.example.chatapp.data.model.parseFriendList
+import com.example.chatapp.data.remote.ApiException
+import com.example.chatapp.data.remote.ChatApi
+import com.example.chatapp.data.remote.NetworkException
+import com.example.chatapp.data.remote.friendly
+import com.example.chatapp.data.remote.obj
+import com.example.chatapp.data.remote.runApi
+import com.example.chatapp.data.remote.str
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * 建群页面。
+ *
+ * ## 为什么只能从好友里选
+ *
+ * 服务端的群聊**不要求好友关系**（谁都能被拉进群）。但客户端只列好友，
+ * 因为：
+ *
+ * 1. App 里没有「按 @用户名搜人」的入口（只有好友页有）
+ * 2. 建群时直接输别人的 @用户名 很容易打错，而且打错了对方会收到一个
+ *    莫名其妙的群
+ * 3. 实际使用中「建群」几乎总是拉熟人
+ *
+ * 想拉非好友，可以先进群再邀请（邀请接口也是同一个，服务端不区分）。
+ *
+ * ## 为什么最少选 2 个
+ *
+ * 服务端要求群至少 3 人（含自己），所以这边至少选 2 个好友。
+ * 前端先拦一道，用户不用等一次网络往返才知道不行。
+ */
+data class CreateGroupUiState(
+    val title: String = "",
+    val friends: List<User> = emptyList(),
+    /** 选中的好友 id。 */
+    val selected: Set<String> = emptySet(),
+    val loading: Boolean = false,
+    val creating: Boolean = false,
+    val error: String? = null,
+    /** 创建成功后拿到的会话 id。界面据此关闭自己并进入聊天。 */
+    val createdId: String? = null,
+    val createdTitle: String? = null,
+) {
+    /** 能不能点「创建」。 */
+    val canCreate: Boolean
+        get() = title.isNotBlank() && selected.size >= 2 && !creating
+
+    /** 群里一共几个人（含自己）。 */
+    val totalMembers: Int get() = selected.size + 1
+}
+
+class CreateGroupViewModel(
+    private val api: ChatApi,
+    private val onAuthFailed: () -> Unit,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(CreateGroupUiState())
+    val state: StateFlow<CreateGroupUiState> = _state.asStateFlow()
+
+    init {
+        loadFriends()
+    }
+
+    private fun loadFriends() {
+        _state.update { it.copy(loading = true, error = null) }
+        viewModelScope.launch {
+            val response = runApi(
+                onError = { msg -> _state.update { it.copy(loading = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) { api.friends() } ?: return@launch
+
+            // parseFriendList 返回 List<Friend>，这里只要里面的 user
+            val list = parseFriendList(response).map { it.user }
+            _state.update { it.copy(loading = false, friends = list, error = null) }
+        }
+    }
+
+    fun refresh() = loadFriends()
+
+    fun setTitle(value: String) {
+        // 群名上限 50 字符（服务端 TITLE_MAX）。这里也截一下，
+        // 免得用户输入很长再被拒。
+        _state.update { it.copy(title = value.take(50), error = null) }
+    }
+
+    fun toggle(userId: String) {
+        _state.update { s ->
+            val next = if (userId in s.selected) s.selected - userId else s.selected + userId
+            s.copy(selected = next, error = null)
+        }
+    }
+
+    fun create() {
+        val s = _state.value
+        if (!s.canCreate) return
+
+        _state.update { it.copy(creating = true, error = null) }
+        viewModelScope.launch {
+            val response = runApi(
+                onError = { msg -> _state.update { it.copy(creating = false, error = msg) } },
+                onAuthFailed = onAuthFailed,
+            ) {
+                api.createConversation(
+                    kind = "group",
+                    title = s.title.trim(),
+                    memberIds = s.selected.toList(),
+                )
+            } ?: return@launch
+
+            val conversation = response.obj("conversation")
+            val id = conversation?.str("id")
+
+            _state.update {
+                it.copy(
+                    creating = false,
+                    createdId = id,
+                    createdTitle = conversation?.str("title") ?: s.title.trim(),
+                )
+            }
+        }
+    }
+
+    /** 界面消费完「创建成功」后清掉，避免重组时重复导航。 */
+    fun consumeCreated() {
+        _state.update { it.copy(createdId = null, createdTitle = null) }
+    }
+
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+    }
+}

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 聊天应用必须联网：这个权限让 App 能发起网络请求 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      usesCleartextTraffic：
+      Android 9（API 28）起默认禁止明文 HTTP，只允许 HTTPS。
+      我们的后端在局域网里是 http://10.0.2.2:8000，所以必须打开这个开关。
+
+      生产环境应该换成 HTTPS，然后把这个属性删掉。
+
+      allowBackup：
+      默认是 true，意思是「允许系统把这个 App 的数据备份到云端/迁移设备」。
+      我们的 DataStore 里存着登录 token（明文），备份会把它一起带走——
+      拿到备份文件的人就等于拿到了这个账号。
+
+      关掉之后：换设备要重新登录一次，但 token 不会被拷出去。
+      对聊天 App 来说这个代价很小，安全性更重要。
+    -->
+    <application
+        android:name=".ChatApplication"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/Theme.ChatApp">
+
+        <!-- exported=true 表示允许系统桌面通过 Intent 启动它。
+             Android 12(API 31) 起，带 intent-filter 的组件必须显式声明 exported。 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.ChatApp">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

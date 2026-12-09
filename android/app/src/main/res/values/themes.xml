@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 用系统自带的 Material 主题做底，避免引入 appcompat。
+         Compose 会自己绘制界面，这个主题只负责窗口背景、状态栏等壳层属性。 -->
+    <style name="Theme.ChatApp" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

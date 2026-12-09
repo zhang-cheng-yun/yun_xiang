@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        应用显示名。
+
+        这个名字出现在：桌面图标下方、应用列表、设置里的应用信息、
+        最近任务卡片。
+
+        改这里就够——Manifest 用的是 @string/app_name，代码里唯一的
+        硬编码在 LoginScreen（登录页标题）。
+    -->
+    <string name="app_name">云乡</string>
+</resources>

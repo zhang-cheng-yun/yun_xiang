@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        启动图标的背景色。
+
+        源图是白底黑线，所以这里必须是白。换成深色的话，前景的白色
+        背景会和图标背景形成一块明显的方形边界——看起来像贴图没贴好。
+    -->
+    <color name="ic_launcher_background">#FFFFFFFF</color>
+</resources>

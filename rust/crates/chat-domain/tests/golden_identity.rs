@@ -1,6 +1,7 @@
 //! Golden test：身份校验必须和 Python 参考实现逐条一致。
 //!
-//! 数据由 `server/scripts/export_golden.py` 生成。
+//! 数据由旧 Python 实现（已从仓库移除）一次性导出，结果留在
+//! `rust/tests/golden/`。
 //!
 //! 这几个文件里最值得注意的是**多字节字符**的样本：
 //!

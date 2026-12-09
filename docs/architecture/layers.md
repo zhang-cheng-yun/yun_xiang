@@ -312,9 +312,10 @@ workspace 依赖里，已清理）。所以上面那条判据目前只在「领�
 - 应用层的用例构造时接收 `Arc<dyn XxxStore>`，换实现不用改调用方
 - 但「换掉之后测试全绿」这件事现在**验证不了**——因为没有第二份实现
 
-`crates/chat-store-sqlite/tests/cross_implementation.rs` 是另一件事：
-它验证「Rust 能读 Python 版建的数据库」，是迁移期的兼容性验收，不是两份
-Rust 实现的交叉验证。
+`crates/chat-store-sqlite/tests/` 里原本还有一个 `cross_implementation` 测试，
+验证「Rust 能读 Python 版建的数据库」——那是迁移期的兼容性验收。Python 实现
+已经从仓库移除，这个测试也一起删了（它依赖一个由 Python 脚本生成、不入库的
+二进制 fixture，留着只会让新克隆的仓库跑不过测试）。
 
 **领域层的 golden tests**：`crates/chat-domain/tests/golden_*.rs`，
 10 个文件，覆盖 HTML/CSS 净化、消息、会话、身份、附件、富消息等。

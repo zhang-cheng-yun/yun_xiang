@@ -1358,5 +1358,3 @@ chat bridge --conv <id>
 
 - 逐条接口细节：[`api.md`](api.md)
 - 消息格式、安全模型、组件清单：[`protocol.md`](protocol.md)
-- 可运行的参考实现：`server/scripts/bridge_smoke.py`、
-  `server/scripts/bridge_reconnect_smoke.py`

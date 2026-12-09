@@ -114,15 +114,15 @@ chat-platform/
 │   ├── roadmap.md               # 待做清单
 │   ├── rich-ui-evaluation.md    # 富 UI 方案评估（历史）
 │   └── rust-migration.md        # Python → Rust 迁移记录（历史）
-├── dist/                        # 发布产物
+├── dist/                        # 发布产物（不入库，见 .gitignore）
 │   ├── ChatApp-0.2.0-release.apk
 │   └── chat-agent-kit/          # AI 接入包
-├── server/                      # Python 参考实现（已不运行，留作对照）
-└── web/                         # Web 客户端（已不维护）
 ```
 
-**注**：`server/` 和 `web/` 是 Rust 重写前和 Android 之前的产物，已经不再运行。
-保留它们是因为迁移决策的对照记录在 `docs/rust-migration.md` 里，需要时能查。
+**注**：`docs/rust-migration.md` 记录的是从 Python 重写到 Rust 的过程。**旧的
+Python 实现（`server/`）和旧 Web 客户端（`web/`）已经从这个仓库移除**——它们
+不再运行，留着只会让「哪套是活的」变得模糊。需要看历史实现的话，翻 Git 历史
+或者那份迁移记录。
 
 ---
 
@@ -159,24 +159,10 @@ Windows 下用 `chatsrv.exe`。
 
 ```bash
 cd rust
-cargo test          # 330 个测试函数
+cargo test          # 321 个测试函数
 ```
 
-**有一个例外**：`chat-store-sqlite` 的 `cross_implementation` 测试要读
-`rust/tests/fixtures/python-created.db`——那是「Python 写、Rust 读」的交叉验证
-数据，由脚本生成，**不在版本库里**（也不该在，是二进制数据库）。
-
-新克隆的仓库直接跑 `cargo test` 会看到这一组失败，提示很清楚。要跑通就先：
-
-```bash
-cd server && python scripts/make_fixture.py   # 需要 Python 3.9+ 和项目依赖
-```
-
-不关心「和旧 Python 实现逐字节兼容」的话，跳过这一组也可以：
-
-```bash
-cargo test --workspace -- --skip cross_implementation
-```
+全部测试都不需要外部服务或数据库：SQLite 测试用临时文件，领域层是纯逻辑。
 
 ### Android
 

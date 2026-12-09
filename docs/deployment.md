@@ -39,7 +39,7 @@ https://chat.example.com         ← 见下文，未完成
 | `CHAT_DATA_DIR` | `./data` | 数据目录（SQLite 和上传的临时文件都在这里） |
 | `CHAT_DATABASE_URL` | `sqlite://{data_dir}/chat.db` | 也可以直接给完整 URL |
 | `CHAT_LOG_LEVEL` | `INFO` | `RUST_LOG` 优先级更高 |
-| `CHAT_WEB_DIR` | 自动探测 | 静态前端目录（当前 Web 客户端不维护） |
+| `CHAT_WEB_DIR` | 自动探测 | 静态前端目录。留空也可以，服务端就只提供 API |
 | `CHAT_TOKEN_TTL_SECONDS` | `86400`（1 天） | 人类 token 有效期 |
 | `CHAT_ALLOW_OPEN_REGISTRATION` | `true` | 关闭后只有空库或管理员（`X-Admin-Token`）能注册 |
 | `CHAT_LIMIT_TEXT_BYTES` | 见代码 | 单条文本上限 |

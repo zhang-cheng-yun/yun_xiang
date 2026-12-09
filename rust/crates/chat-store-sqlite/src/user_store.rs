@@ -20,9 +20,10 @@ use crate::database::storage_error;
 /// 这个缓存的 statement 仍按 10 列解码，`row.get("deleted_at")` 就会
 /// 越界 panic（`index out of bounds: len is 10 but index is 10`）。
 ///
-/// 这个现象在 `cross_implementation` 测试里复现了：fixture 是 Python
-/// 建的 10 列老库，`Database::open` 补上第 11 列，但同一个池里的另一个
-/// 连接用的是缓存下来的旧 statement。
+/// 这个现象当年在一次「Rust 读 Python 建的老库」的兼容测试里复现过：
+/// fixture 是 10 列的老库，`Database::open` 补上第 11 列，但同一个池里的
+/// 另一个连接用的是缓存下来的旧 statement。（那个测试依赖 Python 生成的
+/// fixture，Python 实现移除时一起删了。）
 ///
 /// 显式列出列名之后，列的顺序和数量都由 SQL 文本决定，不依赖
 /// 「表结构不会变」这个在实际部署中不成立的假设。

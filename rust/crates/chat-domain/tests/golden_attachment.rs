@@ -1,6 +1,7 @@
 //! Golden test：图片校验必须和 Python 参考实现逐条一致。
 //!
-//! 数据由 `server/scripts/export_golden.py` 生成。文件头用十六进制字符串
+//! 数据由旧 Python 实现（已从仓库移除）一次性导出，结果留在
+//! `rust/tests/golden/`。文件头用十六进制字符串
 //! 表示，所以样本文件本身是可读的。
 //!
 //! 这里最值得注意的两条：

@@ -25,23 +25,23 @@
 
 ## 现状
 
-**后端**：21,719 行 Rust（133 个文件，含空行、集成测试和 example），8 个 crate，330 个测试
+**后端**：21,262 行 Rust（131 个文件，含空行、集成测试和 example），8 个 crate，321 个测试
 
 下面这张表是各 crate `src/` 的**有效代码行数**（已扣空行，包含内嵌的
-`#[cfg(test)]` 模块），加起来 17,330 行：
+`#[cfg(test)]` 模块），加起来 17,372 行：
 
 ```
 chat-common          479    配置、错误码表、错误类型
 chat-domain        4,327    纯业务规则（不碰 IO）
 chat-capability      765    能力接口（trait）+ 事件总线
-chat-store-sqlite  2,786    SQLite 实现
-chat-application   3,268    用例编排
+chat-store-sqlite  2,787    SQLite 实现
+chat-application   3,311    用例编排
 chat-adapter-http  3,092    HTTP + WebSocket
 chat-adapter-cli   2,058    命令行客户端
-chatsrv              555    进程入口
+chatsrv              553    进程入口
 ```
 
-**客户端**：12,462 行 Kotlin（44 个文件，含空行和注释；有效代码 8,186 行），
+**客户端**：12,471 行 Kotlin（44 个文件，含空行和注释；有效代码 8,191 行），
 `versionCode 2` / `versionName 0.2.0`
 
 **功能**：
@@ -175,8 +175,38 @@ cd android
 ./gradlew assembleRelease         # Linux / macOS
 ```
 
-需要 JDK 17、Android SDK 35。产物在 `android/app/build/outputs/apk/release/`。
-打包出来的 APK 会复制到本仓库的 `dist/`。
+需要 JDK 17、Android SDK 35（Build Tools 35、Platform 35）。
+
+**先告诉 Gradle 你的 SDK 装在哪**，二选一：
+
+- 用 Android Studio 打开 `android/` 目录，它会自动生成 `android/local.properties`
+- 命令行构建时设置环境变量：
+
+```powershell
+# Windows PowerShell（路径换成你自己的 SDK 目录）
+$env:ANDROID_HOME = "D:\AndroidDev\Sdk"
+```
+
+```bash
+# Linux / macOS
+export ANDROID_HOME="$HOME/Android/Sdk"
+```
+
+不设的话会报 `SDK location not found`。
+
+构建：
+
+```bash
+cd android
+.\gradlew.bat assembleRelease     # Windows
+./gradlew assembleRelease         # Linux / macOS
+```
+
+产物在 `android/app/build/outputs/apk/release/`。打包出来的 APK 会复制到本仓库的 `dist/`。
+
+**签名**：不配置也能打 release 包，只是未签名，不能覆盖安装已装的版本。要签名就在
+`android/keystore.properties` 里写 `storeFile` / `storePassword` / `keyAlias` / `keyPassword`
+（这四项对应的文件都在 `.gitignore` 里，不会进仓库）。
 
 **首次使用**：安装后在登录页填入服务器地址（例如
 `http://<你的服务器地址>:8001`），点「测试连接」确认能通，再登录或注册。
@@ -257,7 +287,7 @@ QUICKSTART.md        10 分钟跑通
 [MIT](LICENSE)。
 
 这是一个个人项目：由一个人开发和维护，没有商业支持。拿去自己部署、改、二次开发
-都可以；出了问题按 [SECURITY.md](SECURITY.md) 的方式反馈。
+都可以。
 
-**部署到公网前请先读 [SECURITY.md](SECURITY.md) 的「部署建议」**——默认配置是
-给「本机/局域网自己用」准备的，直接暴露到公网需要额外关掉开放注册、加 HTTPS。
+**部署到公网前请注意**：默认配置是给「本机/局域网自己用」准备的，直接暴露到公网
+需要额外关掉开放注册、加 HTTPS（做法见 [docs/deployment.md](docs/deployment.md)）。

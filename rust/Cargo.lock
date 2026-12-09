@@ -282,13 +282,10 @@ name = "chat-adapter-cli"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
- "chat-common",
- "chat-domain",
  "clap",
  "futures-util",
  "percent-encoding",
  "reqwest",
- "serde",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
@@ -327,7 +324,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -337,7 +333,6 @@ dependencies = [
  "async-trait",
  "chat-common",
  "chat-domain",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -346,10 +341,8 @@ dependencies = [
 name = "chat-common"
 version = "0.2.0"
 dependencies = [
- "serde",
  "serde_json",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
@@ -358,14 +351,10 @@ version = "0.2.0"
 dependencies = [
  "ammonia",
  "argon2",
- "base64 0.22.1",
  "chat-common",
- "getrandom 0.3.4",
- "hex",
  "regex",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]

@@ -126,13 +126,13 @@ private fun GroupAvatar(size: Dp) {
     Box(
         modifier = Modifier
             .size(size)
-            .background(Color(0xFF7C3AED), CircleShape),
+            .background(MaterialTheme.colorScheme.primary, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             Icons.Default.Groups,
             contentDescription = "群聊",
-            tint = Color.White,
+            tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(size * 0.55f),
         )
     }
@@ -144,20 +144,20 @@ private fun GroupAvatar(size: Dp) {
  * 用的是「简单求和取模」而不是正经哈希——需求只是「同一个人每次颜色一样、
  * 不同的人尽量不要一样」。不需要加密强度。
  *
- * 颜色列表刻意选了明度接近、色相分散的几种，这样：
- * - 白色文字在每种背景上都清晰
- * - 相邻的两个用户容易区分
+ * 配色从高饱和的「蓝红绿橙紫」换成了一组低饱和的墨色系：
+ * 靛、竹、茶、藕、土、墨、青灰、印。理由是首页和登录页是纸+墨的调子，
+ * 头像用正红正绿会像贴纸；低饱和的颜色互相之间仍然能区分，但不抢视线。
  */
 private fun avatarColor(seed: String): Color {
     val palette = listOf(
-        Color(0xFF2563EB), // 蓝
-        Color(0xFFDC2626), // 红
-        Color(0xFF16A34A), // 绿
-        Color(0xFFEA580C), // 橙
-        Color(0xFF9333EA), // 紫
-        Color(0xFF0891B2), // 青
-        Color(0xFFCA8A04), // 黄
-        Color(0xFFDB2777), // 粉
+        Color(0xFF4C5C78), // 靛
+        Color(0xFF5C7A5C), // 竹
+        Color(0xFF8A6F4E), // 茶
+        Color(0xFF7A5C6E), // 藕
+        Color(0xFF8C6A55), // 土
+        Color(0xFF4A4A4A), // 墨
+        Color(0xFF6B7B8C), // 青灰
+        Color(0xFF9E4B45), // 印
     )
     if (seed.isEmpty()) return palette[0]
 

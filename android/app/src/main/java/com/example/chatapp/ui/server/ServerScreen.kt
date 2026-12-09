@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.BaseUrl
+import com.example.chatapp.ui.theme.Pine
+import com.example.chatapp.ui.theme.Seal
 
 /**
  * 服务器地址设置。
@@ -225,8 +227,8 @@ fun ServerScreen(
 @Composable
 private fun ResultCard(result: TestResult) {
     val (bg, fg, icon) = when (result) {
-        is TestResult.Success -> Triple(Color(0xFFE8F5E9), Color(0xFF1B5E20), "✓")
-        is TestResult.Failure -> Triple(Color(0xFFFFEBEE), Color(0xFFB71C1C), "✗")
+        is TestResult.Success -> Triple(Color(0xFFEFF3EF), Pine, "✓")
+        is TestResult.Failure -> Triple(Color(0xFFF7EDEB), Seal, "✗")
     }
 
     Surface(

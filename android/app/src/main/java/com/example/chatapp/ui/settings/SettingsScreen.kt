@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.chatapp.data.remote.SocketStatus
 import com.example.chatapp.ui.common.ConfirmDialog
+import com.example.chatapp.ui.theme.Pine
+import com.example.chatapp.ui.theme.Seal
 
 /**
  * 设置页。
@@ -283,12 +285,12 @@ fun SettingsScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(36.dp)
-                                        .background(Color(0xFF7C3AED), CircleShape),
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         agent.displayName.firstOrNull()?.uppercase() ?: "A",
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.onPrimary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
                                     )
@@ -372,12 +374,12 @@ fun SettingsScreen(
                             SocketStatus.Offline -> "未连接"
                         },
                         valueColor = when (state.socketStatus) {
-                            SocketStatus.Online -> Color(0xFF2E7D32)
-                            SocketStatus.AuthFailed -> Color(0xFFC62828)
+                            SocketStatus.Online -> Pine
+                            SocketStatus.AuthFailed -> Seal
                             else -> MaterialTheme.colorScheme.onSurface
                         },
                     )
-                    InfoRow("App 版本", "1.0 (A6)")
+                    InfoRow("App 版本", "0.2.0")
 
                     Spacer(Modifier.height(12.dp))
                     Text(

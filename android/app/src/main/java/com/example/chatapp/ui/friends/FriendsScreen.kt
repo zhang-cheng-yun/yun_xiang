@@ -342,7 +342,7 @@ private fun RequestList(
                         style = MaterialTheme.typography.bodySmall,
                         color = when (request.status) {
                             "pending" -> MaterialTheme.colorScheme.primary
-                            "accepted" -> Color(0xFF2E7D32)
+                            "accepted" -> com.example.chatapp.ui.theme.Pine
                             "rejected", "withdrawn" -> MaterialTheme.colorScheme.onSurfaceVariant
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },

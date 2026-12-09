@@ -38,15 +38,15 @@ object RichHtml {
      */
     private const val BASE_CSS = """
 :root {
-  --pf-bg: #ffffff;
-  --pf-surface: #f5f5f5;
+  --pf-bg: #fdfdfd;
+  --pf-surface: #f5f4f1;
   --pf-text: #1a1a1a;
-  --pf-text-muted: #6b7280;
-  --pf-border: #e5e7eb;
-  --pf-primary: #1a56db;
-  --pf-primary-fg: #ffffff;
-  --pf-danger: #dc2626;
-  --pf-success: #16a34a;
+  --pf-text-muted: #6f6f6f;
+  --pf-border: #e8e8e8;
+  --pf-primary: #3d5a80;
+  --pf-primary-fg: #fdfdfd;
+  --pf-danger: #9e4b45;
+  --pf-success: #4f6b5a;
 }
 
 * { box-sizing: border-box; }
@@ -66,7 +66,13 @@ html, body {
 
 body { padding: 0; }
 
-h1, h2, h3, h4, h5, h6 { margin: 0 0 8px; line-height: 1.3; }
+h1, h2, h3, h4, h5, h6 {
+  margin: 0 0 8px;
+  line-height: 1.3;
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
 h1 { font-size: 20px; }
 h2 { font-size: 18px; }
 h3 { font-size: 16px; }
@@ -367,15 +373,15 @@ body.pf-frozen { pointer-events: none; }
     private const val DARK_CSS = """
 @media (prefers-color-scheme: dark) {
   :root {
-    --pf-bg: #121212;
-    --pf-surface: #1e1e1e;
-    --pf-text: #e8e8e8;
-    --pf-text-muted: #9ca3af;
-    --pf-border: #333333;
-    --pf-primary: #4f8ef7;
-    --pf-primary-fg: #0a0a0a;
-    --pf-danger: #f87171;
-    --pf-success: #4ade80;
+    --pf-bg: #141414;
+    --pf-surface: #1f1f1f;
+    --pf-text: #edeae4;
+    --pf-text-muted: #9c9c9c;
+    --pf-border: #2e2e2e;
+    --pf-primary: #8fa9c6;
+    --pf-primary-fg: #141414;
+    --pf-danger: #c98780;
+    --pf-success: #7fa28c;
   }
 }
 """

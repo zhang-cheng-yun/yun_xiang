@@ -1,10 +1,12 @@
 # ChatApp — chat-platform 的 Android 客户端
 
-[chat-platform](https://github.com/) 的官方 Android 客户端。Kotlin + Jetpack Compose，
-单模块，Material 3。
+Kotlin + Jetpack Compose，单模块，Material 3。
 
-后端是另一个仓库：**这个 App 自己不能单独工作**，需要先跑起一个 chat-platform
-服务端（HTTP + WebSocket），在登录页填它的地址。
+**这个 App 自己不能单独工作**：需要先跑起同一仓库 `rust/` 目录下的服务端
+（HTTP + WebSocket），在登录页填它的地址。
+
+> 这个目录（`android/`）是 [chat-platform](../README.md) 仓库的一部分。
+> 它有一套独立的 Gradle 构建，和后端的 Cargo 构建互不影响。
 
 ## 能做什么
 

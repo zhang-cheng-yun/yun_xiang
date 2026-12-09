@@ -103,6 +103,7 @@ chat-platform/
 │       ├── chat-adapter-http/   # HTTP + WebSocket
 │       ├── chat-adapter-cli/    # 命令行
 │       └── chatsrv/             # 进程入口
+├── android/                     # Android 客户端（Kotlin + Compose，独立构建）
 ├── docs/
 │   ├── architecture/layers.md   # 分层架构（唯一真值来源）
 │   ├── decisions/0001-layering.md
@@ -164,17 +165,17 @@ cargo test          # 321 个测试函数
 
 全部测试都不需要外部服务或数据库：SQLite 测试用临时文件，领域层是纯逻辑。
 
-### Android
+### Android 客户端
 
-Android 工程**不在这个仓库里**，单独一份（目录你定）：`<你的 Android 工程目录>`。
+Android 工程在本仓库的 `android/` 目录（同一仓库，独立构建）：
 
 ```bash
-cd <你的 Android 工程目录>
+cd android
 .\gradlew.bat assembleRelease     # Windows
 ./gradlew assembleRelease         # Linux / macOS
 ```
 
-需要 JDK 17、Android SDK 35。产物在 `app/build/outputs/apk/release/`。
+需要 JDK 17、Android SDK 35。产物在 `android/app/build/outputs/apk/release/`。
 打包出来的 APK 会复制到本仓库的 `dist/`。
 
 **首次使用**：安装后在登录页填入服务器地址（例如

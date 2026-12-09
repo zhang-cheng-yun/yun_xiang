@@ -206,6 +206,29 @@ fun ChatScreen(
         }
     }
 
+    // 从后台切回前台时：刷新富消息状态，并重新贴到底部。
+    //
+    // 为什么需要单独处理：上面那个 LaunchedEffect 只在**消息数量变化**时
+    // 触发。退到后台再回来，消息数没变，所以不会滚——用户看到的是停在原处
+    // （甚至停在中间），得手动滑。系统在后台期间还可能回收 WebView，导致
+    // 富消息回到旧状态，所以顺便重新拉一次 state。
+    var resumeTick by remember { mutableStateOf(0) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        vm.onScreenResumed()
+        resumeTick++
+    }
+    LaunchedEffect(resumeTick) {
+        if (resumeTick == 0) return@LaunchedEffect
+        if (!stickToBottom) return@LaunchedEffect
+        val target = state.messages.lastIndex
+        if (target < 0) return@LaunchedEffect
+        runCatching {
+            listState.scrollToItem(target)
+        }.onFailure { e ->
+            android.util.Log.w("ChatScreen", "恢复时滚动失败（忽略）: ${e.message}")
+        }
+    }
+
     // 滑到最上面时自动往前翻一页。loadMore 自己会挡重复请求和「到头了」。
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }

@@ -793,10 +793,56 @@ class ChatViewModel(
         viewModelScope.launch {
             runCatching {
                 api.dispatchRichAction(messageId, action, body)
+            }.onSuccess { resp ->
+                // 把服务端返回的状态写回 ViewModel。
+                //
+                // 为什么必须写回：界面上的勾选是 WebView 内部的 DOM 状态，
+                // ViewModel 里存的那份还是「打开会话时拉到的旧值」。App 切到
+                // 后台后系统可能回收 WebView，回来时按 ViewModel 的旧值重建
+                // HTML，用户就会看到「刚勾的又变回没勾」。写回之后任何一次
+                // 重建都用最新值。
+                val updates = parseRichState(resp) + toggleUpdate(type, payload)
+                if (updates.isNotEmpty()) {
+                    _state.update { st ->
+                        st.copy(
+                            messages = st.messages.map { m ->
+                                if (m.id != messageId) {
+                                    m
+                                } else {
+                                    m.copy(richState = (m.richState ?: emptyMap()) + updates)
+                                }
+                            },
+                        )
+                    }
+                }
             }.onFailure { e ->
                 // 冻结、无权访问这类错误是预期的，不打扰用户
                 Log.d("ChatViewModel", "富消息动作未生效（可能是消息已冻结）: ${e.message}")
             }
+        }
+    }
+
+    /**
+     * 兜底：如果服务端响应里没带 state（例如 button_click），至少把用户这次
+     * 的意图应用到本地，避免界面和服务端不一致。
+     */
+    private fun toggleUpdate(type: String, payload: Map<String, String>): Map<String, Boolean> {
+        if (type != "toggle") return emptyMap()
+        val item = payload["item"] ?: return emptyMap()
+        if (item.isBlank()) return emptyMap()
+        return mapOf(item to (payload["value"] == "true"))
+    }
+
+    /**
+     * 从后台切回来时重新拉一次富消息状态。
+     *
+     * 场景：用户在别的设备/网页上点过卡片，或者系统回收了 WebView 导致本地
+     * 渲染落后。重新拉一次让界面和服务端对齐；拉不到就保持现状。
+     */
+    fun onScreenResumed() {
+        val messages = _state.value.messages
+        if (messages.any { it.kind == "rich" && it.rich != null }) {
+            loadRichStates(messages)
         }
     }
 

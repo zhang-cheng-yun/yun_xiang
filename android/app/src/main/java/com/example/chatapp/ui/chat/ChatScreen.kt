@@ -182,12 +182,21 @@ fun ChatScreen(
     //
     // 代价是「进群时没有滚动动画」。聊天 App 本来就是一进来就停在最新
     // 消息处，不需要动画。
-    // 只有「本来就停在底部附近」才自动滚到最新。
     //
-    // 之前是无条件 scrollToItem：用户往上翻看昨天的记录，群里来一条消息就
-    // 被瞬间拽回底部，正在读的内容直接丢失。判断依据是「最后一项是否在
-    // 可见范围内（留 4 行余量）」——用户自己滑到底部时，行为保持不变。
+    // ## 为什么要连续贴底好几次
+    //
+    // 富消息的高度是**异步**才知道的：WebView 先按占位高度（200dp）参与
+    // 布局，等页面加载完、polyfill 量出真实高度，再回调 `onHeight`。
+    // 如果只在消息数量变化时滚一次，那次用的是占位高度；等真实高度陆续
+    // 到达，总内容变高，列表就停在「离底部还有一段」的位置——用户看到的
+    // 就是「进来以后不知道跳到哪去了」。
+    //
+    // 所以这里在 1 秒内反复贴底，让内容在长高的过程中始终保持在底部；
+    // 用户中途自己往上滑（stickToBottom 变 false）就立刻停手。
     var stickToBottom by remember { mutableStateOf(true) }
+    // 刚进会话的「贴底」阶段。期间不触发「加载更早的消息」，
+    // 否则往前插一页会把贴底的位置顶走。
+    var initialSettling by remember { mutableStateOf(true) }
     LaunchedEffect(listState) {
         snapshotFlow {
             val info = listState.layoutInfo
@@ -196,13 +205,23 @@ fun ChatScreen(
         }.collect { atBottom -> stickToBottom = atBottom }
     }
     LaunchedEffect(state.messages.size) {
-        if (!stickToBottom) return@LaunchedEffect
-        val target = state.messages.lastIndex
-        if (target < 0) return@LaunchedEffect
-        runCatching {
-            listState.scrollToItem(target)
-        }.onFailure { e ->
-            android.util.Log.w("ChatScreen", "滚动失败（忽略）: ${e.message}")
+        if (state.messages.isEmpty()) return@LaunchedEffect
+        initialSettling = true
+        try {
+            repeat(10) { round ->
+                if (!stickToBottom) return@LaunchedEffect
+                val total = listState.layoutInfo.totalItemsCount
+                if (total > 0) {
+                    runCatching {
+                        listState.scrollToItem(total - 1)
+                    }.onFailure { e ->
+                        android.util.Log.w("ChatScreen", "滚动失败（忽略）: ${e.message}")
+                    }
+                }
+                if (round < 9) kotlinx.coroutines.delay(100)
+            }
+        } finally {
+            initialSettling = false
         }
     }
 
@@ -220,19 +239,30 @@ fun ChatScreen(
     LaunchedEffect(resumeTick) {
         if (resumeTick == 0) return@LaunchedEffect
         if (!stickToBottom) return@LaunchedEffect
-        val target = state.messages.lastIndex
-        if (target < 0) return@LaunchedEffect
-        runCatching {
-            listState.scrollToItem(target)
-        }.onFailure { e ->
-            android.util.Log.w("ChatScreen", "恢复时滚动失败（忽略）: ${e.message}")
+        repeat(3) {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total > 0) {
+                runCatching {
+                    listState.scrollToItem(total - 1)
+                }.onFailure { e ->
+                    android.util.Log.w("ChatScreen", "恢复时滚动失败（忽略）: ${e.message}")
+                }
+            }
+            kotlinx.coroutines.delay(100)
         }
     }
 
     // 滑到最上面时自动往前翻一页。loadMore 自己会挡重复请求和「到头了」。
+    //
+    // 注意 `initialSettling`：刚进会话、还在贴底的时候，列表的第一项索引
+    // 也可能是 0 或 1（因为视口还没稳定），这时触发 loadMore 会往前面插
+    // 一页旧消息，把正在贴底的位置顶走——表现就是「进来以后停在了中间」。
+    // 所以贴底那 1 秒内不触发，等稳定后再按用户滚动来。
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }
-            .collect { first -> if (first <= 1) vm.loadMore() }
+            .collect { first ->
+                if (!initialSettling && first <= 1) vm.loadMore()
+            }
     }
 
     /**

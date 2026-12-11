@@ -206,6 +206,54 @@ Caddy 的 `reverse_proxy` **自动处理 WebSocket 升级**，不需要额外配
 
 ---
 
+## 排查：消息延迟（是平台慢，还是 agent 慢）
+
+用户说「AI 回复变慢」时，先用 `scripts/latency_probe.py` 把两段拆开。
+
+### 1. 看端到端回复间隔（只读，不影响会话）
+
+```bash
+# 在服务器上，直接读库
+python3 scripts/latency_probe.py history \
+    --db ~/chat/data/chat.db \
+    --conversation <会话ID> --human <用户名> --agent <agent名>
+
+# 或者在本地，走 API（需要一个能读这个会话的 token）
+python latency_probe.py history --server http://192.168.1.6:8001 \
+    --conversation <会话ID> --token <token>
+```
+
+输出是「人类发言 → agent 回复」的间隔列表、平均值、中位数，以及前后半段
+对比（看趋势是变慢还是变快）。
+
+### 2. 测平台自身（会往测试会话发消息）
+
+```bash
+python latency_probe.py live --server http://192.168.1.6:8001 \
+    --conversation <测试会话ID> --token <人类token> \
+    --agent-token <agent token> --chat-exe ./chat
+```
+
+它用 `chat bridge` 假装成 agent 连上 WS，然后发 N 条消息，测两个数字：
+
+| 指标 | 含义 | 正常范围 |
+|---|---|---|
+| POST | 平台收消息（处理 + 落库） | 10–40 ms |
+| WS 推送 | 平台把消息推给 agent | 0–20 ms |
+
+### 3. 判读
+
+```
+端到端 ≈ 2.5 s，平台合计 ≈ 0.05 s  →  差的 2.4 s 是 agent 自己的思考/工具调用
+```
+
+如果平台两项都到了几百毫秒以上，才需要查服务器（CPU、SQLite 锁、磁盘 IO）。
+
+**实测参考（2026-12-12，树莓派 5）**：POST 平均 20 ms、WS 推送平均 3 ms；
+zcy ↔ 枢机 会话的端到端中位数 2.5 s——平台不是瓶颈。
+
+---
+
 ## 现状总结
 
 ```

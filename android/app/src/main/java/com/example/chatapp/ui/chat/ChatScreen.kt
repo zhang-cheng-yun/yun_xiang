@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -43,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -191,25 +193,47 @@ fun ChatScreen(
     // 到达，总内容变高，列表就停在「离底部还有一段」的位置——用户看到的
     // 就是「进来以后不知道跳到哪去了」。
     //
-    // 所以这里在 1 秒内反复贴底，让内容在长高的过程中始终保持在底部；
-    // 用户中途自己往上滑（stickToBottom 变 false）就立刻停手。
-    var stickToBottom by remember { mutableStateOf(true) }
+    // ## 「用户是不是自己滑上去了」
+    //
+    // 不能直接用 `!canScrollForward` 来当这个信号：进入会话的最初几帧里，
+    // 列表还没布局完（total=0）或者刚布局但还没滚到底，`canScrollForward`
+    // 本来就是 true——它会被误判成「用户上滑了」，于是贴底逻辑立刻放弃，
+    // 表现就是「进会话停在顶部/中间」。
+    //
+    // 真正的判据是「**用户正在拖动/fling**，而且还能往下滚」。程序自己调
+    // scrollToItem 不会把 isScrollInProgress 置 true，所以不会被误判。
+    var userLeftBottom by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+            .collect { (scrolling, canForward) ->
+                if (scrolling) userLeftBottom = canForward
+            }
+    }
     // 刚进会话的「贴底」阶段。期间不触发「加载更早的消息」，
     // 否则往前插一页会把贴底的位置顶走。
     var initialSettling by remember { mutableStateOf(true) }
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            val info = listState.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            lastVisible >= info.totalItemsCount - 4
-        }.collect { atBottom -> stickToBottom = atBottom }
-    }
-    LaunchedEffect(state.messages.size) {
+    // 富消息高度的版本号：任何一张卡片量出新的高度就 +1。
+    //
+    // 为什么需要它：WebView 先按 200dp 占位参与布局，加载完才知道自己多高。
+    // 只在消息数量变化时滚一次，那一次用的是占位高度；真实高度到达后内容
+    // 变高，就停在半路了。靠这个版本号，每「长高一次」就重新贴一次底。
+    var richHeightsVersion by remember { mutableStateOf(0) }
+    // 消息数量变化、或任何富消息高度变化时，只要用户没自己滑上去就贴底。
+    //
+    // 为什么是「循环到稳定」而不是滚一两次：WebView 的高度是一批一批到的
+    // （先 200dp 占位，加载完才量真实高度）。固定次数在冷启动、卡片多的时候
+    // 会提前收手，结果停在列表中间。
+    //
+    // 这里每 50ms 检查一次：还能往下滚就继续贴底；连续 300ms 都到底了才停。
+    // 上限 3 秒，避免极端情况下一直循环。用户中途上滑立即退出。
+    LaunchedEffect(state.messages.size, richHeightsVersion) {
         if (state.messages.isEmpty()) return@LaunchedEffect
         initialSettling = true
         try {
-            repeat(10) { round ->
-                if (!stickToBottom) return@LaunchedEffect
+            var stableMs = 0
+            var elapsed = 0
+            while (elapsed < 3000) {
+                if (userLeftBottom) return@LaunchedEffect
                 val total = listState.layoutInfo.totalItemsCount
                 if (total > 0) {
                     runCatching {
@@ -217,8 +241,16 @@ fun ChatScreen(
                     }.onFailure { e ->
                         android.util.Log.w("ChatScreen", "滚动失败（忽略）: ${e.message}")
                     }
+                    // 已经不能再往下滚 = 真的在底部；保持 300ms 稳定再收手
+                    stableMs = if (!listState.canScrollForward) stableMs + 50 else 0
+                    if (stableMs >= 300) break
+                } else {
+                    // 列表还没布局完。这里**不能**记为「稳定」——否则 300ms 后
+                    // 就以「已经在底部」为由退出，而实际上一次都没滚过。
+                    stableMs = 0
                 }
-                if (round < 9) kotlinx.coroutines.delay(100)
+                kotlinx.coroutines.delay(50)
+                elapsed += 50
             }
         } finally {
             initialSettling = false
@@ -227,10 +259,10 @@ fun ChatScreen(
 
     // 从后台切回前台时：刷新富消息状态，并重新贴到底部。
     //
-    // 为什么需要单独处理：上面那个 LaunchedEffect 只在**消息数量变化**时
-    // 触发。退到后台再回来，消息数没变，所以不会滚——用户看到的是停在原处
-    // （甚至停在中间），得手动滑。系统在后台期间还可能回收 WebView，导致
-    // 富消息回到旧状态，所以顺便重新拉一次 state。
+    // 为什么需要单独处理：上面那个 LaunchedEffect 只在「消息数量 / 卡片高度
+    // 变化」时触发。退到后台再回来，两者都没变，所以不会滚——用户看到的是
+    // 停在原处，得手动滑。系统在后台期间还可能回收 WebView，导致富消息回到
+    // 旧状态，所以顺便重新拉一次 state。
     var resumeTick by remember { mutableStateOf(0) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         vm.onScreenResumed()
@@ -238,7 +270,7 @@ fun ChatScreen(
     }
     LaunchedEffect(resumeTick) {
         if (resumeTick == 0) return@LaunchedEffect
-        if (!stickToBottom) return@LaunchedEffect
+        if (userLeftBottom) return@LaunchedEffect
         repeat(3) {
             val total = listState.layoutInfo.totalItemsCount
             if (total > 0) {
@@ -451,6 +483,8 @@ fun ChatScreen(
                                 // 冻结只是「不能点」，外观不变——用户不该觉得旧消息坏了。
                                 frozen = message.id != latestRichId,
                                 onMention = vm::appendMention,
+                                // 卡片量出真实高度 → 让聊天页在底部时重新贴底
+                                onRichHeightChanged = { richHeightsVersion++ },
                             )
                         }
                     }
@@ -479,6 +513,38 @@ fun ChatScreen(
                         )
                         TextButton(onClick = { vm.clearError() }) { Text("知道了") }
                     }
+                }
+            }
+
+            // 回到底部按钮。
+            //
+            // 只在「用户自己滑上去了」时出现：翻旧消息时，右下角有个入口
+            // 可以一键回到最新，而不用一路往下滑。
+            //
+            // 为什么用 SmallFloatingActionButton 而不是普通 FAB：聊天页右下角
+            // 紧挨着输入框，普通 FAB 太大，会压住最后一条消息。这里 40dp 正好。
+            if (userLeftBottom && state.messages.isNotEmpty()) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        scope.launch {
+                            val total = listState.layoutInfo.totalItemsCount
+                            if (total > 0) {
+                                runCatching { listState.scrollToItem(total - 1) }
+                            }
+                            // 回到底部了，按钮消失
+                            userLeftBottom = false
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 12.dp),
+                ) {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = "回到底部",
+                    )
                 }
             }
         }
@@ -531,6 +597,13 @@ private fun MessageBubble(
     frozen: Boolean = false,
     /** 长按对方头像时调用，用来 @ 人。 */
     onMention: (User) -> Unit = {},
+    /**
+     * 富消息的 WebView 量出真实高度时回调。
+     *
+     * 聊天页用它来「高度变化后重新贴底」——否则一进会话，卡片还是 200dp
+     * 占位高度时滚到底，等真实高度到了就停在半路。
+     */
+    onRichHeightChanged: () -> Unit = {},
 ) {
     // 富消息的卡片自己有背景和圆角，不需要外面再套一层气泡。
     // 所以走独立的渲染分支，宽度也放宽（卡片里常有表格，280dp 太窄）。
@@ -555,6 +628,7 @@ private fun MessageBubble(
                 onAction = { type, payload ->
                     onRichAction(message.id, type, payload)
                 },
+                onHeightChanged = onRichHeightChanged,
             )
         }
         return

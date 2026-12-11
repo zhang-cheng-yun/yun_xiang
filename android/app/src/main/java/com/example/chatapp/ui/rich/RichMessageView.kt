@@ -80,6 +80,13 @@ fun RichMessageView(
     state: Map<String, Boolean>? = null,
     frozen: Boolean = false,
     onAction: (type: String, payload: Map<String, String>) -> Unit = { _, _ -> },
+    /**
+     * 内容量出真实高度（或高度变化）时回调。
+     *
+     * 聊天页拿它来「等卡片长到最终高度后再贴底」。没有这个回调，进入会话
+     * 时会按 200dp 的占位高度滚到底，等真实高度到达就停在半路了。
+     */
+    onHeightChanged: () -> Unit = {},
 ) {
     // 深色模式：FollowSystem 时由 WebView 自己处理，这里只在明确要深色时注入
     val dark = (LocalConfiguration.current.uiMode and
@@ -97,9 +104,15 @@ fun RichMessageView(
 
     // 最新的回调。用 rememberUpdatedState 包住，避免 client 捕获旧值
     val currentOnAction by androidx.compose.runtime.rememberUpdatedState(onAction)
+    val currentOnHeightChanged by androidx.compose.runtime.rememberUpdatedState(onHeightChanged)
     // 高度 setter 也要用最新的，否则复用时改到旧的 state
     val setHeight by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit> { h ->
-        contentHeight = h
+        // 只有真的变化才回调：WebView 加载过程中会重复上报同一个高度，
+        // 每次都通知外面会让聊天页反复贴底、做无用滚动。
+        if (h > 0 && h != contentHeight) {
+            contentHeight = h
+            currentOnHeightChanged()
+        }
     }
 
     AndroidView(
